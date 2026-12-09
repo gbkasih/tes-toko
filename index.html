@@ -1,0 +1,125 @@
+<!doctype html>
+<!-- kredit-maliki: Template oleh Maliki Saputra (@malikisaputra) — https://malikisaputra.biz.id. Lisensi MIT + wajib atribusi (lihat LICENSE). -->
+<html lang="id" data-mode="terang">
+<head>
+<script src="tema.js"></script>
+<script>
+/* Mode sebelum render (tanpa kedip): pilihan pengguna (tombol bulan) > TEMA.mode > sistem. */
+(function () {
+  var m = (window.TEMA && TEMA.mode) || 'auto';
+  try { var t = localStorage.getItem('katalog-tema'); if (t === 'gelap' || t === 'terang') m = t; } catch (e) {}
+  if (m === 'auto') m = matchMedia('(prefers-color-scheme: dark)').matches ? 'gelap' : 'terang';
+  document.documentElement.setAttribute('data-mode', m);
+})();
+</script>
+<link rel="stylesheet" href="tema.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Katalog Toko</title>
+<meta name="description" content="Katalog produk minimalis dengan pemesanan otomatis via WhatsApp.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23111111'/%3E%3Crect x='7' y='7' width='18' height='18' rx='1' fill='none' stroke='%23ffffff' stroke-width='2'/%3E%3Cline x1='13' y1='7' x2='13' y2='25' stroke='%23ffffff' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link id="fontTema" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="kepala">
+  <div class="wadah kepala-isi">
+    <a href="#" class="merek">
+      <span class="merek-ikon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="2"/><line x1="9" y1="2" x2="9" y2="22"/><line x1="9" y1="12" x2="22" y2="12"/></svg>
+      </span>
+      <span class="merek-teks">
+        <b id="namaToko" data-tema-nama>Rupa Lokal</b>
+        <small id="slogan"></small>
+      </span>
+    </a>
+    <div class="kepala-aksi">
+      <button class="ikon-btn" id="btnTema" aria-label="Ganti mode gelap/terang">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/></svg>
+      </button>
+      <button class="keranjang-btn" id="btnKeranjang" aria-label="Buka keranjang">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1.5 12h-11zM9 8a3 3 0 0 1 6 0"/></svg>
+        <span class="keranjang-teks">Keranjang</span>
+        <span class="hitung mono" id="hitungKeranjang" hidden>0</span>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main class="wadah">
+  <section class="pembuka">
+    <div class="pembuka-teks">
+      <h1 id="heroJudul">Koleksi pilihan &amp; rilisan studio.</h1>
+      <p id="heroDeskripsi">Dikirim langsung dengan konfirmasi tagihan dan status otomatis via WhatsApp.</p>
+    </div>
+    <span class="pembuka-label mono"><span id="jumlahProduk">0</span> produk siap kirim</span>
+    <div class="sorotan" id="sorotan" hidden></div>
+  </section>
+
+  <section class="saring-bar" aria-label="Filter dan pencarian produk">
+    <div class="kategori" id="kategori" role="tablist" aria-label="Kategori produk"></div>
+    <div class="saring">
+      <label class="cari">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+        <input type="search" id="cari" placeholder="Cari produk…" aria-label="Cari produk">
+      </label>
+      <select id="urut" aria-label="Urutkan">
+        <option value="">Urutan default</option>
+        <option value="murah">Harga terendah</option>
+        <option value="mahal">Harga tertinggi</option>
+        <option value="nama">Nama A–Z</option>
+      </select>
+      <span class="redup mono jumlah-hasil" id="jumlahHasil"></span>
+    </div>
+  </section>
+
+  <section aria-label="Daftar produk" class="katalog-bagian">
+    <div class="grid" id="grid"></div>
+  </section>
+</main>
+
+<footer class="kaki wadah">
+  <div class="kaki-isi">
+    <p>© <span id="tahun"></span> <span id="namaTokoKaki" data-tema-nama>Rupa Lokal</span></p>
+    <p class="kredit-maliki">Template oleh <a href="https://malikisaputra.biz.id" target="_blank" rel="noopener">@malikisaputra</a></p>
+  </div>
+</footer>
+
+<!-- Detail produk -->
+<dialog id="detail" class="modal"><div id="detailIsi"></div></dialog>
+
+<!-- Konfirmasi pesanan sukses -->
+<dialog id="suksesModal" class="modal modal-sukses" aria-labelledby="suksesJudul"><div id="suksesIsi"></div></dialog>
+
+<!-- Keranjang -->
+<div class="tirai" id="tirai" hidden></div>
+<aside class="laci" id="laci" aria-label="Keranjang" aria-hidden="true">
+  <header class="laci-kepala">
+    <div><h2>Keranjang</h2><span class="redup mono" id="laciJumlah"></span></div>
+    <button class="ikon-btn" id="tutupLaci" aria-label="Tutup keranjang"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </header>
+  <div class="laci-isi" id="laciIsi"></div>
+  <form class="laci-kaki" id="formPesan">
+    <div class="ringkas" id="ringkas"></div>
+    <details id="dataPembeli" open>
+      <summary>Data pelanggan &amp; pengiriman</summary>
+      <label>Nama Pelanggan<input name="nama" required autocomplete="name" placeholder="Nama lengkap Anda"></label>
+      <label>Nomor WhatsApp<input name="no_wa" id="inputNoWa" type="tel" inputmode="numeric" required autocomplete="tel" placeholder="Contoh: 081234567890"></label>
+      <label>Kota / pengiriman (opsional)<select name="kota" id="pilihKota"></select></label>
+      <label>Catatan<textarea name="catatan" rows="2" placeholder="Alamat lengkap, patokan, atau catatan pesanan"></textarea></label>
+    </details>
+    <button class="tombol-wa" id="btnWa" type="submit">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1.3-4A8 8 0 1 1 8 18.7z"/><path d="M9.5 9.5c0 2.5 2.5 5 5 5l1-1.5-2-1-1 .8a3.5 3.5 0 0 1-1.8-1.8l.8-1-1-2z"/></svg>
+      <span id="btnWaTeks">Pesan Sekarang</span>
+    </button>
+  </form>
+</aside>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="produk.js"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

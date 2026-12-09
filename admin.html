@@ -1,0 +1,320 @@
+<!doctype html>
+<!-- kredit-maliki: Template oleh Maliki Saputra (@malikisaputra) — https://malikisaputra.biz.id. Lisensi MIT + wajib atribusi (lihat LICENSE). -->
+<html lang="id" data-mode="terang">
+<head>
+<script src="tema.js"></script>
+<script>
+(function () {
+  var m = (window.TEMA && TEMA.mode) || 'auto';
+  try { var t = localStorage.getItem('katalog-tema'); if (t === 'gelap' || t === 'terang') m = t; } catch (e) {}
+  if (m === 'auto') m = matchMedia('(prefers-color-scheme: dark)').matches ? 'gelap' : 'terang';
+  document.documentElement.setAttribute('data-mode', m);
+})();
+</script>
+<link rel="stylesheet" href="tema.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Admin Console — Katalog Toko</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23111111'/%3E%3Crect x='7' y='7' width='18' height='18' rx='1' fill='none' stroke='%23ffffff' stroke-width='2'/%3E%3Cline x1='13' y1='7' x2='13' y2='25' stroke='%23ffffff' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link id="fontTema" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="kepala">
+  <div class="wadah kepala-isi">
+    <a href="admin.html" class="merek">
+      <span class="merek-ikon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><rect x="2" y="2" width="20" height="20" rx="2"/><line x1="9" y1="2" x2="9" y2="22"/><line x1="9" y1="12" x2="22" y2="12"/></svg>
+      </span>
+      <span class="merek-teks">
+        <b>Admin Console</b>
+        <small id="adminStoreName">Rupa Lokal</small>
+      </span>
+    </a>
+    <div class="kepala-aksi">
+      <a href="index.html" class="link-btn">Lihat Toko</a>
+      <button class="ikon-btn" id="btnTemaAdmin" type="button" aria-label="Ganti mode gelap/terang">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/></svg>
+      </button>
+      <button class="link-btn" id="btnRefreshAdmin" type="button" hidden>Muat Ulang</button>
+      <button class="link-btn" id="btnLogout" type="button" hidden>Keluar</button>
+    </div>
+  </div>
+</header>
+
+<main class="wadah">
+  <!-- Layar Login PIN -->
+  <section id="loginSection" class="admin-login-wrap">
+    <form id="loginForm" class="admin-login-card">
+      <div>
+        <h1>Masuk Dashboard Admin</h1>
+        <p>Masukkan PIN admin yang tersimpan pada tab <code>Pengaturan</code> di Google Sheets (default awal: <code>123456</code>).</p>
+      </div>
+      <div id="gasUrlWarning" class="admin-alert" hidden>
+        <b>Perhatian:</b> <code>GAS_WEB_APP_URL</code> di <code>config.js</code> masih kosong. Isi URL Web App Google Apps Script terlebih dahulu agar dashboard terhubung ke Google Sheets.
+      </div>
+      <label class="admin-field">
+        PIN Admin
+        <input type="password" id="pinInput" inputmode="numeric" autocomplete="current-password" placeholder="Masukkan PIN..." required>
+      </label>
+      <button type="submit" class="tombol" id="btnLogin">Masuk Dashboard</button>
+    </form>
+  </section>
+
+  <!-- Konten Dashboard -->
+  <section id="dashboardSection" hidden>
+    <div class="admin-stats" id="adminStats">
+      <div class="stat-card"><small>Total Pesanan</small><b id="statTotalOrder">0</b></div>
+      <div class="stat-card"><small>Menunggu Pembayaran / Verifikasi</small><b id="statMenunggu">0</b></div>
+      <div class="stat-card"><small>Produk Aktif</small><b id="statProdukAktif">0</b></div>
+      <div class="stat-card"><small>Omzet Selesai / Terkumpul</small><b id="statOmzet">Rp0</b></div>
+    </div>
+
+    <nav class="admin-tabs" id="adminTabs" role="tablist" aria-label="Menu Admin">
+      <button type="button" role="tab" aria-selected="true" class="admin-tab aktif" data-tab="pesanan">Pesanan</button>
+      <button type="button" role="tab" aria-selected="false" class="admin-tab" data-tab="produk">Produk</button>
+      <button type="button" role="tab" aria-selected="false" class="admin-tab" data-tab="pengaturan">Pengaturan &amp; Design Web</button>
+    </nav>
+
+    <!-- Tab 1: Pesanan -->
+    <div id="tabPesanan" class="admin-tab-panel">
+      <div class="admin-toolbar">
+        <div class="admin-toolbar-grup">
+          <input type="search" id="cariPesanan" placeholder="Cari invoice, nama, atau no WA..." aria-label="Cari pesanan">
+          <select id="filterStatusPesanan" aria-label="Filter status pesanan">
+            <option value="Semua">Semua Status</option>
+            <option value="Menunggu Pembayaran">Menunggu Pembayaran</option>
+            <option value="Menunggu Verifikasi Admin">Menunggu Verifikasi Admin</option>
+            <option value="Diproses">Diproses</option>
+            <option value="Dikirim">Dikirim</option>
+            <option value="Selesai">Selesai</option>
+            <option value="Dibatalkan">Dibatalkan</option>
+          </select>
+        </div>
+        <span class="redup mono" id="jumlahPesananTampil">0 pesanan</span>
+      </div>
+      <div class="admin-table-wrap">
+        <table class="admin-table">
+          <thead>
+            <tr>
+              <th>Invoice &amp; Waktu</th>
+              <th>Pelanggan</th>
+              <th>Rincian &amp; Catatan</th>
+              <th>Total</th>
+              <th>Status &amp; Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="tabelPesananBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Tab 2: Produk -->
+    <div id="tabProduk" class="admin-tab-panel" hidden>
+      <div class="admin-toolbar">
+        <div class="admin-toolbar-grup">
+          <input type="search" id="cariProdukAdmin" placeholder="Cari nama, ID, atau kategori produk..." aria-label="Cari produk">
+          <select id="filterStatusProduk" aria-label="Filter status produk">
+            <option value="Semua">Semua Status</option>
+            <option value="Aktif">Aktif</option>
+            <option value="Nonaktif">Nonaktif</option>
+          </select>
+        </div>
+        <button type="button" class="tombol" id="btnTambahProduk" style="width:auto">+ Tambah Produk</button>
+      </div>
+      <div class="admin-table-wrap">
+        <table class="admin-table">
+          <thead>
+            <tr>
+              <th>Foto</th>
+              <th>ID &amp; Produk</th>
+              <th>Kategori</th>
+              <th>Harga</th>
+              <th>Status</th>
+              <th>Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="tabelProdukBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Tab 3: Pengaturan & Design Web -->
+    <div id="tabPengaturan" class="admin-tab-panel" hidden>
+      <form id="settingsForm" class="admin-grid-2">
+        <div class="admin-panel">
+          <h2>Pengaturan Toko &amp; Fonnte</h2>
+          <label class="admin-field">Nama Toko<input name="nama_toko" required></label>
+          <label class="admin-field">Slogan Singkat Header<input name="slogan"></label>
+          <label class="admin-field">Nomor WhatsApp Admin (format 628...)<input name="wa_admin" inputmode="numeric" required></label>
+          <label class="admin-field">
+            Token API Fonnte
+            <div class="color-input-wrap">
+              <input name="fonnte_token" id="inputFonnteToken" type="password" autocomplete="off">
+              <button type="button" class="btn-mini" data-toggle-secret="inputFonnteToken">Lihat</button>
+            </div>
+          </label>
+          <label class="admin-field">
+            PIN Admin Baru
+            <div class="color-input-wrap">
+              <input name="admin_pin" id="inputAdminPin" type="password" inputmode="numeric" required>
+              <button type="button" class="btn-mini" data-toggle-secret="inputAdminPin">Lihat</button>
+            </div>
+          </label>
+          <label class="admin-field">Informasi Pembayaran<textarea name="info_pembayaran" rows="3"></textarea></label>
+          <label class="admin-field">Template Pesan Konfirmasi WA<textarea name="template_konfirmasi" rows="6"></textarea></label>
+        </div>
+
+        <div class="admin-panel">
+          <h2>Editor Design Web</h2>
+          <div class="color-row">
+            <label class="admin-field">
+              Warna Utama
+              <div class="color-input-wrap">
+                <input type="color" id="pickerUtama" value="#111111" aria-label="Pilih warna utama">
+                <input type="text" name="tema_utama" id="hexUtama" value="#111111" class="mono">
+              </div>
+            </label>
+            <label class="admin-field">
+              Warna Latar
+              <div class="color-input-wrap">
+                <input type="color" id="pickerLatar" value="#ffffff" aria-label="Pilih warna latar">
+                <input type="text" name="tema_latar" id="hexLatar" value="#ffffff" class="mono">
+              </div>
+            </label>
+            <label class="admin-field">
+              Warna Panel / Kartu
+              <div class="color-input-wrap">
+                <input type="color" id="pickerPanel" value="#f7f7f5" aria-label="Pilih warna panel">
+                <input type="text" name="tema_panel" id="hexPanel" value="#f7f7f5" class="mono">
+              </div>
+            </label>
+            <label class="admin-field">
+              Warna Teks
+              <div class="color-input-wrap">
+                <input type="color" id="pickerTeks" value="#111111" aria-label="Pilih warna teks">
+                <input type="text" name="tema_teks" id="hexTeks" value="#111111" class="mono">
+              </div>
+            </label>
+          </div>
+
+          <div class="color-row">
+            <label class="admin-field">
+              Mode Tampilan Default
+              <select name="tema_mode" id="selectMode">
+                <option value="auto">Otomatis (Ikut Perangkat)</option>
+                <option value="terang">Terang</option>
+                <option value="gelap">Gelap</option>
+              </select>
+            </label>
+            <label class="admin-field">
+              Kelengkungan Sudut (Radius)
+              <select name="tema_radius" id="selectRadius">
+                <option value="0px">0px — Tajam</option>
+                <option value="3px">3px — Minimalis</option>
+                <option value="8px">8px — Lembut</option>
+              </select>
+            </label>
+          </div>
+
+          <label class="admin-field">
+            Pasangan Font
+            <select name="tema_font" id="selectFont">
+              <option value="Inter">Inter (Swiss Sans)</option>
+              <option value="Plus Jakarta Sans">Plus Jakarta Sans</option>
+              <option value="DM Sans">DM Sans</option>
+              <option value="Serif Editorial">Serif Editorial (Newsreader)</option>
+            </select>
+          </label>
+
+          <label class="admin-field">Teks Judul Header Toko<input name="hero_judul" id="inputHeroJudul"></label>
+          <label class="admin-field">Deskripsi Singkat Header Toko<textarea name="hero_deskripsi" id="inputHeroDeskripsi" rows="2"></textarea></label>
+
+          <div>
+            <div style="font-size:12px;font-weight:500;margin-bottom:8px;color:var(--redup)">Live Preview Tampilan Toko</div>
+            <div class="preview-box" id="designPreviewBox">
+              <div class="preview-nav">
+                <strong id="pvStoreName" style="font-size:13px">Rupa Lokal</strong>
+                <span class="mono" style="font-size:11px;opacity:.7">Keranjang (2)</span>
+              </div>
+              <div class="preview-body">
+                <div>
+                  <div id="pvHeroJudul" style="font-size:16px;font-weight:500;line-height:1.25">Koleksi pilihan &amp; rilisan studio.</div>
+                  <div id="pvHeroDesc" style="font-size:11.5px;opacity:.7;margin-top:4px">Dikirim langsung dengan konfirmasi otomatis via WhatsApp.</div>
+                </div>
+                <div class="preview-cards">
+                  <div class="preview-card">
+                    <div class="preview-thumb"><span class="mono" style="font-size:11px;opacity:.55">4:5</span></div>
+                    <div style="font-size:12px;font-weight:500">Kopi Arabika Gayo</div>
+                    <div class="mono" style="font-size:11.5px">Rp65.000</div>
+                  </div>
+                  <div class="preview-card">
+                    <div class="preview-thumb"><span class="mono" style="font-size:11px;opacity:.55">4:5</span></div>
+                    <div style="font-size:12px;font-weight:500">Tote Bag Kanvas</div>
+                    <div class="mono" style="font-size:11.5px">Rp69.000</div>
+                  </div>
+                </div>
+                <button type="button" class="preview-btn" tabindex="-1">Tambah ke Keranjang</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="admin-actions-row">
+            <button type="button" class="tombol-sekunder" id="btnResetDesign">Reset ke Default Minimalis</button>
+            <button type="submit" class="tombol" id="btnSimpanSettings" style="width:auto">Simpan Perubahan</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </section>
+</main>
+
+<footer class="kaki wadah">
+  <div class="kaki-isi">
+    <p>© <span id="tahunAdmin"></span> <span id="namaTokoAdminKaki">Rupa Lokal</span> · Admin Console</p>
+    <p class="kredit-maliki">Template oleh <a href="https://malikisaputra.biz.id" target="_blank" rel="noopener">@malikisaputra</a></p>
+  </div>
+</footer>
+
+<!-- Modal Tambah/Edit Produk -->
+<dialog id="produkModal" class="modal admin-modal" aria-labelledby="produkModalTitle">
+  <form id="produkForm" class="admin-modal-box">
+    <button class="ikon-btn tutup-modal" id="tutupProdukModal" type="button" aria-label="Tutup">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+    <h2 id="produkModalTitle">Tambah Produk Baru</h2>
+    <input type="hidden" name="original_id" id="produkOrigId">
+    <div class="color-row">
+      <label class="admin-field">ID Produk (unik)<input name="id" id="produkIdInput" placeholder="Kosongkan = buat otomatis"></label>
+      <label class="admin-field">Status
+        <select name="status" id="produkStatusInput">
+          <option value="Aktif">Aktif</option>
+          <option value="Nonaktif">Nonaktif</option>
+        </select>
+      </label>
+    </div>
+    <label class="admin-field">Nama Produk<input name="nama" id="produkNamaInput" required placeholder="Contoh: Kopi Arabika Gayo 250g"></label>
+    <div class="color-row">
+      <label class="admin-field">Kategori<input name="kategori" id="produkKategoriInput" placeholder="Contoh: Minuman"></label>
+      <label class="admin-field">Satuan<input name="satuan" id="produkSatuanInput" placeholder="Contoh: pack / pcs / botol"></label>
+    </div>
+    <label class="admin-field">Harga (Angka Rupiah)<input name="harga" id="produkHargaInput" type="number" min="0" required placeholder="65000"></label>
+    <label class="admin-field">Deskripsi<textarea name="deskripsi" id="produkDeskripsiInput" rows="3" placeholder="Deskripsi singkat produk..."></textarea></label>
+    <label class="admin-field">URL Gambar Produk<input name="gambar" id="produkGambarInput" placeholder="https://... (pisahkan | jika lebih dari satu)"></label>
+    <div class="img-preview-box" id="produkPreviewImg">Pratinjau gambar akan tampil di sini</div>
+    <div class="admin-actions-row">
+      <button type="button" class="tombol-sekunder" id="btnBatalProduk">Batal</button>
+      <button type="submit" class="tombol" id="btnSimpanProduk" style="width:auto">Simpan Produk</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script src="produk.js"></script>
+<script src="config.js"></script>
+<script src="admin.js"></script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+/* kredit-maliki: Template oleh Maliki Saputra (@malikisaputra) — https://malikisaputra.biz.id. Lisensi MIT + wajib atribusi (lihat LICENSE). */
+/* TEMA — Swiss-Editorial Minimalist */
+:root {
+  --tema-utama: #111111;    /* warna brand utama (tombol, sorotan) */
+  --tema-aksen: #111111;    /* warna aksen */
+  --tema-radius: 3px;       /* sudut tajam arsitektural */
+  --tema-font: "Inter", system-ui, sans-serif;
+  --tema-latar: #ffffff;    /* latar halaman */
+  --tema-panel: #f7f7f5;    /* kartu/panel/form */
+  --tema-nav: #ffffff;      /* header */
+  --tema-teks: #111111;     /* teks utama */
+}

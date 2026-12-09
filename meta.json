@@ -1,0 +1,53 @@
+{
+  "slug": "katalog-toko-wa",
+  "judul": "Katalog Toko + Checkout WhatsApp",
+  "ringkas": "Katalog toko online statis: cari, filter, varian, keranjang, ongkir per kota, pesanan rapi langsung ke WhatsApp.",
+  "teknologi": [
+    "HTML",
+    "CSS",
+    "JavaScript",
+    "Google Apps Script",
+    "Google Sheets",
+    "Fonnte WhatsApp API"
+  ],
+  "kategori": "Aplikasi Web",
+  "tier": "gratis",
+  "fitur": [
+    "Data produk cukup di satu berkas produk.js",
+    "Opsional ambil produk dari Google Sheet",
+    "Cari, filter kategori, urutkan harga",
+    "Detail produk dengan galeri & varian",
+    "Keranjang tersimpan walau halaman ditutup",
+    "Ongkir per kota + batas gratis ongkir",
+    "Pesan WhatsApp terformat rapi",
+    "Mode gelap otomatis & manual",
+    "Siap deploy GitHub Pages / Vercel"
+  ],
+  "cara": [
+    "Ubah nama toko di tema.js; nomor WA & ongkir di produk.js",
+    "Ganti daftar produk dan gambarnya",
+    "Buka index.html untuk mencoba",
+    "Unggah ke GitHub Pages atau Vercel"
+  ],
+  "demo": "index.html",
+  "kustom": true,
+  "berkas": [
+    "LICENSE",
+    "README.md",
+    "PANDUAN_SETUP.md",
+    "AGENTS.md",
+    "DESIGN.md",
+    ".claude/skills/ubah-katalog-toko-wa/SKILL.md",
+    "index.html",
+    "admin.html",
+    "style.css",
+    "config.js",
+    "app.js",
+    "admin.js",
+    "produk.js",
+    "tema.css",
+    "tema.js",
+    "backend-gas/Code.gs"
+  ],
+  "pratinjau": "index.html"
+}
