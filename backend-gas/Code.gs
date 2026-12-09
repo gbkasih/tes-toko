@@ -11,11 +11,13 @@
 var SHEET_PRODUK = 'Produk';
 var SHEET_PESANAN = 'Pesanan';
 var SHEET_PENGATURAN = 'Pengaturan';
+var SHEET_WEBHOOK_LOG = 'Webhook_Log';
 var FONNTE_API_URL = 'https://api.fonnte.com/send';
 
 var HEADER_PRODUK = ['id', 'nama', 'kategori', 'harga', 'satuan', 'deskripsi', 'gambar', 'status'];
 var HEADER_PESANAN = ['timestamp', 'invoice', 'nama_pelanggan', 'no_wa', 'detail_pesanan', 'total_harga', 'catatan', 'status_order', 'status_wa', 'bukti_transfer'];
 var HEADER_PENGATURAN = ['key', 'value'];
+var HEADER_WEBHOOK_LOG = ['timestamp', 'tipe_request', 'raw_postData', 'parameter_json', 'sender', 'message', 'url', 'hasil_aksi', 'status_fonnte', 'error_detail'];
 var DEFAULT_LINK_TOKO = 'https://katalog-toko-indol.vercel.app/';
 
 var DEFAULT_PENGATURAN = [
@@ -73,9 +75,31 @@ function setupSheets() {
   var pesananSheet = ensureSheetWithHeaders_(ss, SHEET_PESANAN, HEADER_PESANAN);
   ensureColumnHeader_(pesananSheet, 'bukti_transfer');
   ensureSheetWithHeaders_(ss, SHEET_PENGATURAN, HEADER_PENGATURAN);
+  ensureSheetWithHeaders_(ss, SHEET_WEBHOOK_LOG, HEADER_WEBHOOK_LOG);
   ensureMissingSettings_(ss);
 
-  Logger.log('Setup sheets selesai: Produk, Pesanan, dan Pengaturan siap digunakan.');
+  Logger.log('Setup sheets selesai: Produk, Pesanan, Pengaturan, dan Webhook_Log siap digunakan.');
+}
+
+/**
+ * Fungsi simulasi tes webhook untuk dijalankan langsung dari tombol Run di editor Apps Script.
+ */
+function testSimulasiWebhook() {
+  var fakeEvent = {
+    postData: {
+      contents: JSON.stringify({
+        sender: '6281234567890',
+        message: 'STATUS INV-20261209-5835',
+        name: 'Tes Simulasi',
+        url: ''
+      })
+    },
+    parameter: {}
+  };
+  var result = doPost(fakeEvent);
+  var outputText = result && typeof result.getContent === 'function' ? result.getContent() : JSON.stringify(result);
+  Logger.log('Hasil testSimulasiWebhook: ' + outputText);
+  return outputText;
 }
 
 /**
@@ -180,28 +204,69 @@ function doGet(e) {
 }
 
 /**
- * Endpoint POST: menangani checkout dari web, webhook 2-arah Fonnte, dan API Admin CRUD.
+ * Endpoint POST: menangani webhook 2-arah Fonnte, API Admin CRUD, dan checkout web.
+ * Setiap panggilan dicatat ke tab Webhook_Log untuk debugging real-time.
  */
 function doPost(e) {
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
 
+  var rawPostData = (e && e.postData && e.postData.contents != null) ? String(e.postData.contents) : '';
+  var paramJson = safeJsonStringify_((e && e.parameter) || {});
+  var logEntry = {
+    tipe_request: 'unknown',
+    raw_postData: rawPostData,
+    parameter_json: paramJson,
+    sender: '',
+    message: '',
+    url: '',
+    hasil_aksi: '',
+    status_fonnte: '',
+    error_detail: ''
+  };
+
   try {
     var payload = parsePostPayload_(e);
 
-    // Deteksi apakah request berasal dari Webhook Fonnte
-    if (isFonnteWebhook_(payload)) {
-      return handleFonnteWebhook_(payload);
-    }
-
-    // Deteksi request dari halaman Admin (dilindungi PIN)
+    // 1. Deteksi request dari halaman Admin (memiliki field action)
     if (payload && payload.action) {
-      return handleAdminAction_(payload);
+      logEntry.tipe_request = 'admin_action';
+      logEntry.message = String(payload.action || '');
+      var adminOut = handleAdminAction_(payload);
+      logEntry.hasil_aksi = adminOut.status || 'done';
+      if (adminOut.wa_status) logEntry.status_fonnte = adminOut.wa_status;
+      writeWebhookLog_(logEntry);
+      return jsonResponse_(adminOut);
     }
 
-    // Jika bukan webhook/admin, proses sebagai checkout dari frontend web
-    return handleWebCheckout_(payload);
+    // 2. Deteksi apakah request berasal dari Webhook Fonnte (memiliki sender dan bukan checkout web)
+    if (isFonnteWebhook_(payload)) {
+      logEntry.tipe_request = 'webhook_fonnte';
+      try {
+        var whRes = handleFonnteWebhook_(payload, logEntry);
+        logEntry.hasil_aksi = logEntry.hasil_aksi || whRes.action || 'ok';
+      } catch (whErr) {
+        logEntry.hasil_aksi = 'webhook_error';
+        logEntry.error_detail = formatErrorDetail_(whErr);
+      }
+      writeWebhookLog_(logEntry);
+      // Selalu kembalikan { status: 'ok' } agar Fonnte tidak menganggap webhook gagal
+      return jsonResponse_({ status: 'ok' });
+    }
+
+    // 3. Proses sebagai checkout baru dari frontend web
+    logEntry.tipe_request = 'web_checkout';
+    logEntry.sender = normalizeWaNumber_(payload && (payload.no_wa || payload.noWa) || '');
+    logEntry.message = 'checkout (' + ((payload && Array.isArray(payload.items)) ? payload.items.length : 0) + ' items)';
+    var checkoutOut = handleWebCheckout_(payload);
+    logEntry.hasil_aksi = checkoutOut.status === 'success' ? ('checkout:' + checkoutOut.invoice) : ('checkout_error:' + (checkoutOut.message || ''));
+    logEntry.status_fonnte = checkoutOut.status_wa || '';
+    writeWebhookLog_(logEntry);
+    return jsonResponse_(checkoutOut);
   } catch (err) {
+    logEntry.hasil_aksi = 'fatal_error';
+    logEntry.error_detail = formatErrorDetail_(err);
+    writeWebhookLog_(logEntry);
     return jsonResponse_({
       status: 'error',
       message: err.message || String(err)
@@ -221,10 +286,10 @@ function handleWebCheckout_(payload) {
   var catatan = String(payload.catatan || '').trim();
 
   if (!nama || !noWa || items.length === 0) {
-    return jsonResponse_({
+    return {
       status: 'error',
       message: 'Data checkout tidak lengkap (nama, no_wa, dan items wajib diisi).'
-    });
+    };
   }
 
   var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -283,14 +348,14 @@ function handleWebCheckout_(payload) {
   var resAdmin = waAdmin ? kirimFonnte(waAdmin, pesanAdmin, settings) : { ok: false, detail: 'wa_admin kosong' };
 
   var statusWa = 'Pelanggan: ' + resPelanggan.detail + ' | Admin: ' + resAdmin.detail;
-  var statusWaCol = HEADER_PESANAN.indexOf('status_wa') + 1;
+  var statusWaCol = ensureColumnHeader_(pesananSheet, 'status_wa');
   pesananSheet.getRange(insertedRowIndex, statusWaCol).setValue(statusWa);
 
-  return jsonResponse_({
+  return {
     status: 'success',
     invoice: invoice,
     status_wa: statusWa
-  });
+  };
 }
 
 /**
@@ -298,19 +363,30 @@ function handleWebCheckout_(payload) {
  * - KONFIRMASI <INVOICE> (wajib lampiran foto bukti transfer)
  * - STATUS <INVOICE>
  * - ADMIN / BANTUAN
- * - Auto-reply menu bantuan & link katalog untuk pesan umum dari pembeli
+ * - Auto-reply menu bantuan & link katalog untuk pesan umum
+ * Catatan: hanya blokir jika pesan grup (@g.us / isgroup) atau sender kosong,
+ * agar admin tetap bisa mengetes command dari nomor wa_admin sendiri.
  */
-function handleFonnteWebhook_(payload) {
-  if (isGroupMessage_(payload)) {
-    return jsonResponse_({ status: 'ignored', reason: 'Pesan grup diabaikan' });
-  }
-
-  var sender = normalizeWaNumber_(payload.sender || payload.pengirim || '');
+function handleFonnteWebhook_(payload, logEntry) {
+  var rawSender = String(payload.sender || payload.pengirim || '').trim();
+  var sender = normalizeWaNumber_(rawSender);
   var rawMessage = String(payload.message != null ? payload.message : (payload.pesan != null ? payload.pesan : (payload.caption || ''))).trim();
   var mediaUrl = String(payload.url || payload.file || payload.media || '').trim();
 
+  if (logEntry) {
+    logEntry.sender = sender || rawSender;
+    logEntry.message = rawMessage;
+    logEntry.url = mediaUrl;
+  }
+
+  if (isGroupMessage_(payload)) {
+    if (logEntry) logEntry.hasil_aksi = 'ignored_group';
+    return { status: 'ok', action: 'ignored_group' };
+  }
+
   if (!sender) {
-    return jsonResponse_({ status: 'ignored', reason: 'Payload sender kosong' });
+    if (logEntry) logEntry.hasil_aksi = 'ignored_empty_sender';
+    return { status: 'ok', action: 'ignored_empty_sender' };
   }
 
   var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -327,16 +403,24 @@ function handleFonnteWebhook_(payload) {
   if (/^STATUS\b/.test(upperMsg)) {
     var statusMatch = upperMsg.match(/^STATUS\s+#?([A-Z0-9-]+)$/);
     if (!statusMatch) {
-      kirimFonnte(sender, 'Format cek status tidak valid.\nGunakan format: *STATUS INV-XXXX*\nContoh: *STATUS INV-20261209-1234*', settings);
-      return jsonResponse_({ status: 'ok', action: 'status_invalid_format' });
+      var resInvalidStatus = kirimFonnte(sender, 'Format cek status tidak valid.\nGunakan format: *STATUS INV-XXXX*\nContoh: *STATUS INV-20261209-1234*', settings);
+      if (logEntry) {
+        logEntry.hasil_aksi = 'status_invalid_format';
+        logEntry.status_fonnte = formatFonnteLog_(resInvalidStatus);
+      }
+      return { status: 'ok', action: 'status_invalid_format' };
     }
 
     var invStatus = statusMatch[1];
     var orderStatus = findOrderByInvoice_(pesananSheet, invStatus);
 
     if (!orderStatus) {
-      kirimFonnte(sender, 'Maaf, nomor invoice *' + invStatus + '* tidak ditemukan.\nPastikan format dan nomor invoice benar, contoh: *STATUS INV-20261209-1234*.', settings);
-      return jsonResponse_({ status: 'ok', action: 'status_not_found', invoice: invStatus });
+      var resNotFoundStatus = kirimFonnte(sender, 'Maaf, nomor invoice *' + invStatus + '* tidak ditemukan.\nPastikan format dan nomor invoice benar, contoh: *STATUS INV-20261209-1234*.', settings);
+      if (logEntry) {
+        logEntry.hasil_aksi = 'status_not_found:' + invStatus;
+        logEntry.status_fonnte = formatFonnteLog_(resNotFoundStatus);
+      }
+      return { status: 'ok', action: 'status_not_found', invoice: invStatus };
     }
 
     var replyStatus = [
@@ -351,33 +435,49 @@ function handleFonnteWebhook_(payload) {
       'Status Pesanan: *' + orderStatus.data.status_order + '*'
     ].join('\n');
 
-    kirimFonnte(sender, replyStatus, settings);
-    return jsonResponse_({ status: 'ok', action: 'status_sent', invoice: orderStatus.data.invoice });
+    var resStatus = kirimFonnte(sender, replyStatus, settings);
+    if (logEntry) {
+      logEntry.hasil_aksi = 'status_sent:' + orderStatus.data.invoice;
+      logEntry.status_fonnte = formatFonnteLog_(resStatus);
+    }
+    return { status: 'ok', action: 'status_sent', invoice: orderStatus.data.invoice };
   }
 
   // 2. Cek perintah KONFIRMASI INV-XXXX (wajib disertai lampiran gambar bukti transfer)
   if (/^KONFIRMASI\b/.test(upperMsg)) {
     var konfirmasiMatch = upperMsg.match(/^KONFIRMASI\s+#?([A-Z0-9-]+)$/);
     if (!konfirmasiMatch) {
-      kirimFonnte(sender, 'Format konfirmasi tidak valid.\nKirim foto/screenshot bukti transfer Anda dengan caption:\n*KONFIRMASI INV-XXXX*', settings);
-      return jsonResponse_({ status: 'ok', action: 'konfirmasi_invalid_format' });
+      var resInvalidKonf = kirimFonnte(sender, 'Format konfirmasi tidak valid.\nKirim foto/screenshot bukti transfer Anda dengan caption:\n*KONFIRMASI INV-XXXX*', settings);
+      if (logEntry) {
+        logEntry.hasil_aksi = 'konfirmasi_invalid_format';
+        logEntry.status_fonnte = formatFonnteLog_(resInvalidKonf);
+      }
+      return { status: 'ok', action: 'konfirmasi_invalid_format' };
     }
 
     var invKonfirmasi = konfirmasiMatch[1];
     var orderKonfirmasi = findOrderByInvoice_(pesananSheet, invKonfirmasi);
 
     if (!orderKonfirmasi) {
-      kirimFonnte(sender, 'Maaf, nomor invoice *' + invKonfirmasi + '* tidak ditemukan. Periksa kembali nomor invoice Anda.', settings);
-      return jsonResponse_({ status: 'ok', action: 'konfirmasi_not_found', invoice: invKonfirmasi });
+      var resNotFoundKonf = kirimFonnte(sender, 'Maaf, nomor invoice *' + invKonfirmasi + '* tidak ditemukan. Periksa kembali nomor invoice Anda.', settings);
+      if (logEntry) {
+        logEntry.hasil_aksi = 'konfirmasi_not_found:' + invKonfirmasi;
+        logEntry.status_fonnte = formatFonnteLog_(resNotFoundKonf);
+      }
+      return { status: 'ok', action: 'konfirmasi_not_found', invoice: invKonfirmasi };
     }
 
     if (!mediaUrl) {
-      kirimFonnte(
+      var resNoMedia = kirimFonnte(
         sender,
         '⚠️ Konfirmasi pembayaran membutuhkan bukti transfer. Silakan kirim foto/screenshot bukti transfer Anda dengan caption: KONFIRMASI ' + orderKonfirmasi.data.invoice,
         settings
       );
-      return jsonResponse_({ status: 'ok', action: 'konfirmasi_rejected_no_media', invoice: orderKonfirmasi.data.invoice });
+      if (logEntry) {
+        logEntry.hasil_aksi = 'konfirmasi_rejected_no_media:' + orderKonfirmasi.data.invoice;
+        logEntry.status_fonnte = formatFonnteLog_(resNoMedia);
+      }
+      return { status: 'ok', action: 'konfirmasi_rejected_no_media', invoice: orderKonfirmasi.data.invoice };
     }
 
     var buktiCol = ensureColumnHeader_(pesananSheet, 'bukti_transfer');
@@ -391,8 +491,9 @@ function handleFonnteWebhook_(payload) {
       'Bukti transfer untuk invoice *' + orderKonfirmasi.data.invoice + '* telah kami terima dan sedang diverifikasi oleh admin.',
       'Status pesanan Anda kini: *Menunggu Verifikasi Admin*.'
     ].join('\n');
-    kirimFonnte(sender, replyPelanggan, settings);
+    var resKonfUser = kirimFonnte(sender, replyPelanggan, settings);
 
+    var resKonfAdmin = { detail: 'wa_admin kosong' };
     if (waAdmin) {
       var notifAdmin = [
         '*KONFIRMASI BUKTI TRANSFER BARU*',
@@ -403,38 +504,43 @@ function handleFonnteWebhook_(payload) {
         'Status: *Menunggu Verifikasi Admin*',
         'Bukti Transfer: ' + mediaUrl
       ].join('\n');
-      kirimFonnte(waAdmin, notifAdmin, settings);
+      resKonfAdmin = kirimFonnte(waAdmin, notifAdmin, settings);
     }
 
-    return jsonResponse_({
+    if (logEntry) {
+      logEntry.hasil_aksi = 'konfirmasi_updated:' + orderKonfirmasi.data.invoice;
+      logEntry.status_fonnte = 'Pembeli: ' + formatFonnteLog_(resKonfUser) + ' | Admin: ' + formatFonnteLog_(resKonfAdmin);
+    }
+
+    return {
       status: 'ok',
       action: 'konfirmasi_updated',
       invoice: orderKonfirmasi.data.invoice,
       bukti_transfer: mediaUrl
-    });
-  }
-
-  // Jangan kirim menu auto-reply jika pengirim adalah admin sendiri
-  if (waAdmin && sender === waAdmin) {
-    return jsonResponse_({ status: 'ok', action: 'ignored_admin_self' });
+    };
   }
 
   // 3. Cek perintah ADMIN / BANTUAN
   if (/^(ADMIN|BANTUAN)(?:\s+.*)?$/.test(upperMsg)) {
-    kirimFonnte(
+    var resAdminUser = kirimFonnte(
       sender,
       'Pesan Anda telah diteruskan ke admin *' + namaToko + '*. Mohon tunggu sebentar, admin kami akan segera menghubungi Anda.',
       settings
     );
+    var resAdminNotif = { detail: 'wa_admin kosong' };
     if (waAdmin) {
       var notifBantuan = [
         '*PERMINTAAN BANTUAN PELANGGAN*',
         'Dari: ' + sender + (payload.name ? ' (' + payload.name + ')' : ''),
         'Pesan: ' + (rawMessage || '(tanpa teks)')
       ].join('\n');
-      kirimFonnte(waAdmin, notifBantuan, settings);
+      resAdminNotif = kirimFonnte(waAdmin, notifBantuan, settings);
     }
-    return jsonResponse_({ status: 'ok', action: 'admin_notified' });
+    if (logEntry) {
+      logEntry.hasil_aksi = 'admin_notified';
+      logEntry.status_fonnte = 'Pembeli: ' + formatFonnteLog_(resAdminUser) + ' | Admin: ' + formatFonnteLog_(resAdminNotif);
+    }
+    return { status: 'ok', action: 'admin_notified' };
   }
 
   // 4. Pesan umum lainnya -> kirim auto-reply menu bantuan & link katalog
@@ -448,8 +554,12 @@ function handleFonnteWebhook_(payload) {
     linkToko
   ].join('\n');
 
-  kirimFonnte(sender, menuPesan, settings);
-  return jsonResponse_({ status: 'ok', action: 'menu_sent' });
+  var resMenu = kirimFonnte(sender, menuPesan, settings);
+  if (logEntry) {
+    logEntry.hasil_aksi = 'menu_sent';
+    logEntry.status_fonnte = formatFonnteLog_(resMenu);
+  }
+  return { status: 'ok', action: 'menu_sent' };
 }
 
 /**
@@ -462,11 +572,11 @@ function handleAdminAction_(payload) {
   var providedPin = String(payload.pin || '').trim();
 
   if (!providedPin || providedPin !== expectedPin) {
-    return jsonResponse_({
+    return {
       status: 'error',
       code: 'UNAUTHORIZED',
       message: 'PIN Admin salah.'
-    });
+    };
   }
 
   var action = String(payload.action || '').trim();
@@ -474,12 +584,12 @@ function handleAdminAction_(payload) {
   if (action === 'admin_login' || action === 'admin_dashboard') {
     ensureSettingKey_(ss, 'link_toko', DEFAULT_LINK_TOKO);
     settings = getSettingsMap_(ss);
-    return jsonResponse_({
+    return {
       status: 'success',
       orders: getAllOrders_(ss),
       products: getAllProducts_(ss),
       settings: settings
-    });
+    };
   }
 
   if (action === 'update_order_status') {
@@ -488,17 +598,17 @@ function handleAdminAction_(payload) {
     var notifyWa = !!payload.notify_wa;
 
     if (!invoice || !newStatus) {
-      return jsonResponse_({ status: 'error', message: 'Invoice dan status baru wajib diisi.' });
+      return { status: 'error', message: 'Invoice dan status baru wajib diisi.' };
     }
 
     var pesananSheet = ss.getSheetByName(SHEET_PESANAN);
     if (!pesananSheet) {
-      return jsonResponse_({ status: 'error', message: 'Sheet Pesanan belum dibuat.' });
+      return { status: 'error', message: 'Sheet Pesanan belum dibuat.' };
     }
 
     var found = findOrderByInvoice_(pesananSheet, invoice);
     if (!found) {
-      return jsonResponse_({ status: 'error', message: 'Invoice ' + invoice + ' tidak ditemukan.' });
+      return { status: 'error', message: 'Invoice ' + invoice + ' tidak ditemukan.' };
     }
 
     var statusCol = found.headers.indexOf('status_order') + 1;
@@ -522,19 +632,19 @@ function handleAdminAction_(payload) {
       }
     }
 
-    return jsonResponse_({
+    return {
       status: 'success',
       invoice: found.data.invoice,
       status_order: newStatus,
       wa_status: waResult.detail
-    });
+    };
   }
 
   if (action === 'save_product') {
     var p = payload.product || {};
     var nama = String(p.nama || '').trim();
     if (!nama) {
-      return jsonResponse_({ status: 'error', message: 'Nama produk wajib diisi.' });
+      return { status: 'error', message: 'Nama produk wajib diisi.' };
     }
 
     var produkSheet = ensureSheetWithHeaders_(ss, SHEET_PRODUK, HEADER_PRODUK);
@@ -574,7 +684,7 @@ function handleAdminAction_(payload) {
       produkSheet.appendRow(rowData);
     }
 
-    return jsonResponse_({
+    return {
       status: 'success',
       product: {
         id: id,
@@ -587,17 +697,17 @@ function handleAdminAction_(payload) {
         status: status
       },
       products: getAllProducts_(ss)
-    });
+    };
   }
 
   if (action === 'delete_product') {
     var delId = String(payload.id || '').trim().toLowerCase();
     if (!delId) {
-      return jsonResponse_({ status: 'error', message: 'ID produk wajib diisi.' });
+      return { status: 'error', message: 'ID produk wajib diisi.' };
     }
     var pSheet = ss.getSheetByName(SHEET_PRODUK);
     if (!pSheet) {
-      return jsonResponse_({ status: 'error', message: 'Sheet Produk belum dibuat.' });
+      return { status: 'error', message: 'Sheet Produk belum dibuat.' };
     }
     var pVals = pSheet.getDataRange().getValues();
     var pHeaders = pVals.length ? normalizeHeaders_(pVals[0]) : HEADER_PRODUK;
@@ -611,15 +721,15 @@ function handleAdminAction_(payload) {
       }
     }
     if (delRow === -1) {
-      return jsonResponse_({ status: 'error', message: 'Produk dengan ID "' + payload.id + '" tidak ditemukan.' });
+      return { status: 'error', message: 'Produk dengan ID "' + payload.id + '" tidak ditemukan.' };
     }
 
     pSheet.deleteRow(delRow);
-    return jsonResponse_({
+    return {
       status: 'success',
       deleted_id: payload.id,
       products: getAllProducts_(ss)
-    });
+    };
   }
 
   if (action === 'save_settings') {
@@ -645,16 +755,16 @@ function handleAdminAction_(payload) {
       }
     }
 
-    return jsonResponse_({
+    return {
       status: 'success',
       settings: getSettingsMap_(ss)
-    });
+    };
   }
 
-  return jsonResponse_({
+  return {
     status: 'error',
     message: 'Action admin tidak dikenali: ' + action
-  });
+  };
 }
 
 /**
@@ -698,13 +808,13 @@ function kirimFonnte(target, message, settingsMap) {
     } catch (ignore) {}
 
     if (code >= 200 && code < 300 && parsed && parsed.status) {
-      return { ok: true, detail: 'Terkirim' };
+      return { ok: true, detail: 'Terkirim', httpCode: code, rawResponse: bodyText };
     }
 
     var reason = (parsed && (parsed.reason || parsed.detail || parsed.message)) || ('HTTP ' + code);
-    return { ok: false, detail: 'Gagal (' + reason + ')' };
+    return { ok: false, detail: 'Gagal (' + reason + ')', httpCode: code, rawResponse: bodyText };
   } catch (err) {
-    return { ok: false, detail: 'Error (' + (err.message || String(err)) + ')' };
+    return { ok: false, detail: 'Error (' + (err.message || String(err)) + ')', httpCode: 0, rawResponse: '' };
   }
 }
 
@@ -918,22 +1028,108 @@ function rowToObject_(headers, row) {
 }
 
 function parsePostPayload_(e) {
+  var result = {};
+  if (e && e.parameter && typeof e.parameter === 'object') {
+    var paramKeys = Object.keys(e.parameter);
+    for (var i = 0; i < paramKeys.length; i++) {
+      result[paramKeys[i]] = e.parameter[paramKeys[i]];
+    }
+  }
+
   if (e && e.postData && e.postData.contents) {
     var raw = String(e.postData.contents).trim();
     if (raw) {
+      // 1. Coba parse sebagai JSON (application/json atau text/plain)
       try {
-        return JSON.parse(raw);
+        var jsonObj = JSON.parse(raw);
+        if (jsonObj && typeof jsonObj === 'object') {
+          return jsonObj;
+        }
       } catch (ignore) {}
+
+      // 2. Fallback: parse manual application/x-www-form-urlencoded (key=val&...)
+      if (raw.indexOf('=') > -1) {
+        var pairs = raw.split('&');
+        for (var j = 0; j < pairs.length; j++) {
+          var eqIdx = pairs[j].indexOf('=');
+          if (eqIdx > -1) {
+            var k = decodeFormPart_(pairs[j].slice(0, eqIdx));
+            var v = decodeFormPart_(pairs[j].slice(eqIdx + 1));
+            if (k && result[k] === undefined) {
+              result[k] = v;
+            }
+          }
+        }
+      }
     }
   }
-  return (e && e.parameter) ? e.parameter : {};
+  return result;
+}
+
+function decodeFormPart_(str) {
+  try {
+    return decodeURIComponent(String(str || '').replace(/\+/g, ' '));
+  } catch (e) {
+    return String(str || '');
+  }
 }
 
 function isFonnteWebhook_(payload) {
   if (!payload || typeof payload !== 'object') return false;
+  if (payload.action || Array.isArray(payload.items)) return false;
   var hasSender = payload.sender != null || payload.pengirim != null;
-  var hasMessageOrMedia = payload.message != null || payload.pesan != null || payload.url != null || payload.file != null || payload.media != null;
-  return hasSender && hasMessageOrMedia && !payload.action;
+  var hasWebhookSignal = payload.message != null || payload.pesan != null || payload.caption != null || payload.url != null || payload.file != null || payload.media != null || payload.device != null;
+  return hasSender && hasWebhookSignal;
+}
+
+function writeWebhookLog_(entry) {
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = ensureSheetWithHeaders_(ss, SHEET_WEBHOOK_LOG, HEADER_WEBHOOK_LOG);
+    var ts = Utilities.formatDate(new Date(), Session.getScriptTimeZone() || 'Asia/Jakarta', 'yyyy-MM-dd HH:mm:ss');
+    sheet.appendRow([
+      ts,
+      String(entry.tipe_request || ''),
+      String(entry.raw_postData || '').slice(0, 4000),
+      String(entry.parameter_json || '').slice(0, 4000),
+      String(entry.sender || ''),
+      String(entry.message || '').slice(0, 1000),
+      String(entry.url || ''),
+      String(entry.hasil_aksi || ''),
+      String(entry.status_fonnte || '').slice(0, 1000),
+      String(entry.error_detail || '').slice(0, 4000)
+    ]);
+  } catch (ignore) {}
+}
+
+function formatFonnteLog_(res) {
+  if (!res) return '-';
+  var base = res.detail || '-';
+  if (res.httpCode) base = 'HTTP ' + res.httpCode + ' | ' + base;
+  if (res.rawResponse) base += ' | ' + String(res.rawResponse).slice(0, 250);
+  return base;
+}
+
+function formatErrorDetail_(err) {
+  if (!err) return '';
+  var msg = err.message || String(err);
+  var stack = err.stack ? ('\n' + err.stack) : '';
+  return msg + stack;
+}
+
+function safeJsonStringify_(obj) {
+  try {
+    return JSON.stringify(obj || {});
+  } catch (e) {
+    return '{}';
+  }
+}
+
+function getDefaultSetting_(key) {
+  for (var i = 0; i < DEFAULT_PENGATURAN.length; i++) {
+    if (DEFAULT_PENGATURAN[i][0] === key) return DEFAULT_PENGATURAN[i][1];
+  }
+  return '';
 }
 
 function isGroupMessage_(payload) {
@@ -1044,8 +1240,8 @@ function formatOrderDetails_(items, payload) {
 }
 
 function buildCustomerConfirmationMessage_(settings, data) {
-  var template = settings.template_konfirmasi || DEFAULT_PENGATURAN[3][1];
-  var infoPembayaran = settings.info_pembayaran || DEFAULT_PENGATURAN[2][1];
+  var template = settings.template_konfirmasi || getDefaultSetting_('template_konfirmasi');
+  var infoPembayaran = settings.info_pembayaran || getDefaultSetting_('info_pembayaran');
 
   var msg = template
     .replace(/\{\{nama\}\}/g, data.nama)
