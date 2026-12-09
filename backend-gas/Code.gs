@@ -14,14 +14,16 @@ var SHEET_PENGATURAN = 'Pengaturan';
 var FONNTE_API_URL = 'https://api.fonnte.com/send';
 
 var HEADER_PRODUK = ['id', 'nama', 'kategori', 'harga', 'satuan', 'deskripsi', 'gambar', 'status'];
-var HEADER_PESANAN = ['timestamp', 'invoice', 'nama_pelanggan', 'no_wa', 'detail_pesanan', 'total_harga', 'catatan', 'status_order', 'status_wa'];
+var HEADER_PESANAN = ['timestamp', 'invoice', 'nama_pelanggan', 'no_wa', 'detail_pesanan', 'total_harga', 'catatan', 'status_order', 'status_wa', 'bukti_transfer'];
 var HEADER_PENGATURAN = ['key', 'value'];
+var DEFAULT_LINK_TOKO = 'https://katalog-toko-indol.vercel.app/';
 
 var DEFAULT_PENGATURAN = [
   ['fonnte_token', 'ISI_TOKEN_FONNTE_ANDA'],
   ['wa_admin', '6281234567890'],
+  ['link_toko', DEFAULT_LINK_TOKO],
   ['info_pembayaran', 'Bank BCA 1234567890 a.n. Nama Toko\nBank Mandiri 0987654321 a.n. Nama Toko'],
-  ['template_konfirmasi', 'Halo *{{nama}}*, terima kasih sudah berbelanja!\n\nNo. Invoice: *{{invoice}}*\n\n*Rincian Pesanan:*\n{{rincian}}\n\n*Total Tagihan:* {{total}}\n*Catatan:* {{catatan}}\n\n*Informasi Pembayaran:*\n{{info_pembayaran}}\n\nSetelah transfer, balas pesan ini dengan:\n*KONFIRMASI {{invoice}}*\n\nUntuk cek status pesanan:\n*STATUS {{invoice}}*'],
+  ['template_konfirmasi', 'Halo *{{nama}}*, terima kasih sudah berbelanja!\n\nNo. Invoice: *{{invoice}}*\n\n*Rincian Pesanan:*\n{{rincian}}\n\n*Total Tagihan:* {{total}}\n*Catatan:* {{catatan}}\n\n*Informasi Pembayaran:*\n{{info_pembayaran}}\n\nSetelah transfer, kirim *FOTO BUKTI TRANSFER* dengan caption:\n*KONFIRMASI {{invoice}}*\n\nUntuk cek status pesanan:\n*STATUS {{invoice}}*'],
   ['admin_pin', '123456'],
   ['nama_toko', 'Rupa Lokal'],
   ['slogan', 'Barang harian pilihan & perlengkapan studio.'],
@@ -37,6 +39,7 @@ var DEFAULT_PENGATURAN = [
 ];
 
 var PUBLIC_SETTING_KEYS = [
+  'link_toko',
   'nama_toko',
   'slogan',
   'hero_judul',
@@ -67,26 +70,10 @@ function setupSheets() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
 
   ensureSheetWithHeaders_(ss, SHEET_PRODUK, HEADER_PRODUK);
-  ensureSheetWithHeaders_(ss, SHEET_PESANAN, HEADER_PESANAN);
-  var pengaturanSheet = ensureSheetWithHeaders_(ss, SHEET_PENGATURAN, HEADER_PENGATURAN);
-
-  // Isi default key di sheet Pengaturan jika key tersebut belum ada
-  var existingKeys = {};
-  var lastRow = pengaturanSheet.getLastRow();
-  if (lastRow > 1) {
-    var keyValues = pengaturanSheet.getRange(2, 1, lastRow - 1, 1).getValues();
-    for (var i = 0; i < keyValues.length; i++) {
-      var k = String(keyValues[i][0] || '').trim();
-      if (k) existingKeys[k] = true;
-    }
-  }
-
-  for (var j = 0; j < DEFAULT_PENGATURAN.length; j++) {
-    var row = DEFAULT_PENGATURAN[j];
-    if (!existingKeys[row[0]]) {
-      pengaturanSheet.appendRow(row);
-    }
-  }
+  var pesananSheet = ensureSheetWithHeaders_(ss, SHEET_PESANAN, HEADER_PESANAN);
+  ensureColumnHeader_(pesananSheet, 'bukti_transfer');
+  ensureSheetWithHeaders_(ss, SHEET_PENGATURAN, HEADER_PENGATURAN);
+  ensureMissingSettings_(ss);
 
   Logger.log('Setup sheets selesai: Produk, Pesanan, dan Pengaturan siap digunakan.');
 }
@@ -116,8 +103,8 @@ function setupDenganDataDummy() {
   // Isi contoh pesanan dummy agar admin bisa langsung melihat struktur pesanan & uji webhook
   var timestamp = Utilities.formatDate(new Date(), Session.getScriptTimeZone() || 'Asia/Jakarta', 'yyyy-MM-dd HH:mm:ss');
   var dummyPesanan = [
-    [timestamp, 'INV-DUMMY-0001', 'Budi Santoso (Contoh)', '6281234567890', '1. Kopi Arabika Gayo 250g x 2 pack = Rp130.000', 130000, 'Contoh pesanan dummy - belum bayar', 'Menunggu Pembayaran', 'Dummy'],
-    [timestamp, 'INV-DUMMY-0002', 'Siti Aminah (Contoh)', '6289876543210', '1. Madu Hutan Asli 500ml x 1 botol = Rp95.000', 95000, 'Contoh pesanan dummy - selesai', 'Selesai', 'Dummy']
+    [timestamp, 'INV-DUMMY-0001', 'Budi Santoso (Contoh)', '6281234567890', '1. Kopi Arabika Gayo 250g x 2 pack = Rp130.000', 130000, 'Contoh pesanan dummy - belum bayar', 'Menunggu Pembayaran', 'Dummy', ''],
+    [timestamp, 'INV-DUMMY-0002', 'Siti Aminah (Contoh)', '6289876543210', '1. Madu Hutan Asli 500ml x 1 botol = Rp95.000', 95000, 'Contoh pesanan dummy - selesai', 'Selesai', 'Dummy', '']
   ];
 
   var existingInvoices = collectColumnSet_(pesananSheet, 2);
@@ -260,7 +247,8 @@ function handleWebCheckout_(payload) {
     totalHarga,
     catatan || '-',
     'Menunggu Pembayaran',
-    'Memproses...'
+    'Memproses...',
+    ''
   ];
   pesananSheet.appendRow(newRow);
   var insertedRowIndex = pesananSheet.getLastRow();
@@ -306,49 +294,75 @@ function handleWebCheckout_(payload) {
 }
 
 /**
- * Menangani webhook 2-arah dari Fonnte untuk kata kunci STATUS dan KONFIRMASI.
+ * Menangani webhook 2-arah dari Fonnte:
+ * - KONFIRMASI <INVOICE> (wajib lampiran foto bukti transfer)
+ * - STATUS <INVOICE>
+ * - ADMIN / BANTUAN
+ * - Auto-reply menu bantuan & link katalog untuk pesan umum dari pembeli
  */
 function handleFonnteWebhook_(payload) {
-  var sender = normalizeWaNumber_(payload.sender || payload.pengirim || '');
-  var rawMessage = String(payload.message || payload.pesan || '').trim();
+  if (isGroupMessage_(payload)) {
+    return jsonResponse_({ status: 'ignored', reason: 'Pesan grup diabaikan' });
+  }
 
-  if (!sender || !rawMessage) {
-    return jsonResponse_({ status: 'ignored', reason: 'Payload sender/message kosong' });
+  var sender = normalizeWaNumber_(payload.sender || payload.pengirim || '');
+  var rawMessage = String(payload.message != null ? payload.message : (payload.pesan != null ? payload.pesan : (payload.caption || ''))).trim();
+  var mediaUrl = String(payload.url || payload.file || payload.media || '').trim();
+
+  if (!sender) {
+    return jsonResponse_({ status: 'ignored', reason: 'Payload sender kosong' });
   }
 
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var pesananSheet = ss.getSheetByName(SHEET_PESANAN);
-  if (!pesananSheet) {
-    return jsonResponse_({ status: 'error', message: 'Sheet Pesanan belum tersedia' });
-  }
-
+  var pesananSheet = ensureSheetWithHeaders_(ss, SHEET_PESANAN, HEADER_PESANAN);
+  ensureSettingKey_(ss, 'link_toko', DEFAULT_LINK_TOKO);
   var settings = getSettingsMap_(ss);
+
+  var waAdmin = normalizeWaNumber_(settings.wa_admin || '');
+  var namaToko = settings.nama_toko || 'Toko Kami';
+  var linkToko = settings.link_toko || DEFAULT_LINK_TOKO;
   var upperMsg = rawMessage.replace(/\s+/g, ' ').toUpperCase();
 
-  var statusMatch = upperMsg.match(/^STATUS\s+([A-Z0-9-]+)$/);
-  if (statusMatch) {
+  // 1. Cek perintah STATUS INV-XXXX
+  if (/^STATUS\b/.test(upperMsg)) {
+    var statusMatch = upperMsg.match(/^STATUS\s+#?([A-Z0-9-]+)$/);
+    if (!statusMatch) {
+      kirimFonnte(sender, 'Format cek status tidak valid.\nGunakan format: *STATUS INV-XXXX*\nContoh: *STATUS INV-20261209-1234*', settings);
+      return jsonResponse_({ status: 'ok', action: 'status_invalid_format' });
+    }
+
     var invStatus = statusMatch[1];
     var orderStatus = findOrderByInvoice_(pesananSheet, invStatus);
 
     if (!orderStatus) {
-      kirimFonnte(sender, 'Maaf, nomor invoice *' + invStatus + '* tidak ditemukan. Pastikan format dan nomor invoice sudah benar.', settings);
+      kirimFonnte(sender, 'Maaf, nomor invoice *' + invStatus + '* tidak ditemukan.\nPastikan format dan nomor invoice benar, contoh: *STATUS INV-20261209-1234*.', settings);
       return jsonResponse_({ status: 'ok', action: 'status_not_found', invoice: invStatus });
     }
 
     var replyStatus = [
       '*INFO STATUS PESANAN*',
-      'Invoice: *' + orderStatus.data.invoice + '*',
-      'Nama: ' + orderStatus.data.nama_pelanggan,
-      'Total: ' + formatRupiah_(orderStatus.data.total_harga),
-      'Status Saat Ini: *' + orderStatus.data.status_order + '*'
+      'Nomor Invoice: *' + orderStatus.data.invoice + '*',
+      'Nama Pembeli: ' + orderStatus.data.nama_pelanggan,
+      '',
+      '*Rincian Item:*',
+      orderStatus.data.detail_pesanan || '-',
+      '',
+      'Total Tagihan: *' + formatRupiah_(orderStatus.data.total_harga) + '*',
+      'Status Pesanan: *' + orderStatus.data.status_order + '*'
     ].join('\n');
 
     kirimFonnte(sender, replyStatus, settings);
     return jsonResponse_({ status: 'ok', action: 'status_sent', invoice: orderStatus.data.invoice });
   }
 
-  var konfirmasiMatch = upperMsg.match(/^KONFIRMASI\s+([A-Z0-9-]+)$/);
-  if (konfirmasiMatch) {
+  // 2. Cek perintah KONFIRMASI INV-XXXX (wajib disertai lampiran gambar bukti transfer)
+  if (/^KONFIRMASI\b/.test(upperMsg)) {
+    var konfirmasiMatch = upperMsg.match(/^KONFIRMASI\s+#?([A-Z0-9-]+)$/);
+    if (!konfirmasiMatch) {
+      kirimFonnte(sender, 'Format konfirmasi tidak valid.\nKirim foto/screenshot bukti transfer Anda dengan caption:\n*KONFIRMASI INV-XXXX*', settings);
+      return jsonResponse_({ status: 'ok', action: 'konfirmasi_invalid_format' });
+    }
+
     var invKonfirmasi = konfirmasiMatch[1];
     var orderKonfirmasi = findOrderByInvoice_(pesananSheet, invKonfirmasi);
 
@@ -357,34 +371,85 @@ function handleFonnteWebhook_(payload) {
       return jsonResponse_({ status: 'ok', action: 'konfirmasi_not_found', invoice: invKonfirmasi });
     }
 
-    var statusOrderCol = orderKonfirmasi.headers.indexOf('status_order') + 1;
+    if (!mediaUrl) {
+      kirimFonnte(
+        sender,
+        '⚠️ Konfirmasi pembayaran membutuhkan bukti transfer. Silakan kirim foto/screenshot bukti transfer Anda dengan caption: KONFIRMASI ' + orderKonfirmasi.data.invoice,
+        settings
+      );
+      return jsonResponse_({ status: 'ok', action: 'konfirmasi_rejected_no_media', invoice: orderKonfirmasi.data.invoice });
+    }
+
+    var buktiCol = ensureColumnHeader_(pesananSheet, 'bukti_transfer');
+    pesananSheet.getRange(orderKonfirmasi.rowIndex, buktiCol).setValue(mediaUrl);
+
+    var statusOrderCol = ensureColumnHeader_(pesananSheet, 'status_order');
     pesananSheet.getRange(orderKonfirmasi.rowIndex, statusOrderCol).setValue('Menunggu Verifikasi Admin');
 
     var replyPelanggan = [
       'Terima kasih *' + orderKonfirmasi.data.nama_pelanggan + '*!',
-      'Konfirmasi pembayaran untuk invoice *' + orderKonfirmasi.data.invoice + '* telah kami terima.',
-      'Status pesanan Anda kini: *Menunggu Verifikasi Admin*.',
-      'Admin kami akan segera mengecek pembayaran Anda.'
+      'Bukti transfer untuk invoice *' + orderKonfirmasi.data.invoice + '* telah kami terima dan sedang diverifikasi oleh admin.',
+      'Status pesanan Anda kini: *Menunggu Verifikasi Admin*.'
     ].join('\n');
     kirimFonnte(sender, replyPelanggan, settings);
 
-    var waAdmin = normalizeWaNumber_(settings.wa_admin || '');
     if (waAdmin) {
       var notifAdmin = [
-        '*KONFIRMASI PEMBAYARAN PELANGGAN*',
+        '*KONFIRMASI BUKTI TRANSFER BARU*',
         'Invoice: *' + orderKonfirmasi.data.invoice + '*',
-        'Nama: ' + orderKonfirmasi.data.nama_pelanggan,
+        'Nama Pembeli: ' + orderKonfirmasi.data.nama_pelanggan,
         'No. WA Pengirim: ' + sender,
         'Total Tagihan: ' + formatRupiah_(orderKonfirmasi.data.total_harga),
-        'Status diubah menjadi: *Menunggu Verifikasi Admin*'
+        'Status: *Menunggu Verifikasi Admin*',
+        'Bukti Transfer: ' + mediaUrl
       ].join('\n');
       kirimFonnte(waAdmin, notifAdmin, settings);
     }
 
-    return jsonResponse_({ status: 'ok', action: 'konfirmasi_updated', invoice: orderKonfirmasi.data.invoice });
+    return jsonResponse_({
+      status: 'ok',
+      action: 'konfirmasi_updated',
+      invoice: orderKonfirmasi.data.invoice,
+      bukti_transfer: mediaUrl
+    });
   }
 
-  return jsonResponse_({ status: 'ok', action: 'ignored' });
+  // Jangan kirim menu auto-reply jika pengirim adalah admin sendiri
+  if (waAdmin && sender === waAdmin) {
+    return jsonResponse_({ status: 'ok', action: 'ignored_admin_self' });
+  }
+
+  // 3. Cek perintah ADMIN / BANTUAN
+  if (/^(ADMIN|BANTUAN)(?:\s+.*)?$/.test(upperMsg)) {
+    kirimFonnte(
+      sender,
+      'Pesan Anda telah diteruskan ke admin *' + namaToko + '*. Mohon tunggu sebentar, admin kami akan segera menghubungi Anda.',
+      settings
+    );
+    if (waAdmin) {
+      var notifBantuan = [
+        '*PERMINTAAN BANTUAN PELANGGAN*',
+        'Dari: ' + sender + (payload.name ? ' (' + payload.name + ')' : ''),
+        'Pesan: ' + (rawMessage || '(tanpa teks)')
+      ].join('\n');
+      kirimFonnte(waAdmin, notifBantuan, settings);
+    }
+    return jsonResponse_({ status: 'ok', action: 'admin_notified' });
+  }
+
+  // 4. Pesan umum lainnya -> kirim auto-reply menu bantuan & link katalog
+  var menuPesan = [
+    'Halo! Ini adalah layanan otomatis ' + namaToko + '. Gunakan format berikut:',
+    '• Cek status: STATUS INV-XXXX',
+    '• Konfirmasi bayar: Kirim foto bukti transfer dengan caption KONFIRMASI INV-XXXX',
+    '• Hubungi admin: ADMIN',
+    '',
+    'Atau untuk order langsung silakan klik link katalog kami:',
+    linkToko
+  ].join('\n');
+
+  kirimFonnte(sender, menuPesan, settings);
+  return jsonResponse_({ status: 'ok', action: 'menu_sent' });
 }
 
 /**
@@ -407,6 +472,8 @@ function handleAdminAction_(payload) {
   var action = String(payload.action || '').trim();
 
   if (action === 'admin_login' || action === 'admin_dashboard') {
+    ensureSettingKey_(ss, 'link_toko', DEFAULT_LINK_TOKO);
+    settings = getSettingsMap_(ss);
     return jsonResponse_({
       status: 'success',
       orders: getAllOrders_(ss),
@@ -660,6 +727,63 @@ function ensureSheetWithHeaders_(ss, sheetName, headers) {
   return sheet;
 }
 
+function ensureColumnHeader_(sheet, columnName) {
+  if (!sheet) return -1;
+  var target = String(columnName || '').trim().toLowerCase();
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow([columnName]);
+    return 1;
+  }
+  var lastCol = sheet.getLastColumn ? sheet.getLastColumn() : sheet.getDataRange().getValues()[0].length;
+  var headerRow = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  for (var i = 0; i < headerRow.length; i++) {
+    if (String(headerRow[i] || '').trim().toLowerCase() === target) {
+      return i + 1;
+    }
+  }
+  var newCol = headerRow.length + 1;
+  var cell = sheet.getRange(1, newCol, 1, 1);
+  cell.setValue(columnName);
+  cell.setFontWeight('bold');
+  if (typeof cell.setBackground === 'function') cell.setBackground('#111111');
+  if (typeof cell.setFontColor === 'function') cell.setFontColor('#ffffff');
+  return newCol;
+}
+
+function ensureSettingKey_(ss, key, defaultValue) {
+  var sheet = ensureSheetWithHeaders_(ss, SHEET_PENGATURAN, HEADER_PENGATURAN);
+  var lastRow = sheet.getLastRow();
+  if (lastRow > 1) {
+    var keys = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+    for (var i = 0; i < keys.length; i++) {
+      if (String(keys[i][0] || '').trim() === key) {
+        return false;
+      }
+    }
+  }
+  sheet.appendRow([key, defaultValue]);
+  return true;
+}
+
+function ensureMissingSettings_(ss) {
+  var sheet = ensureSheetWithHeaders_(ss, SHEET_PENGATURAN, HEADER_PENGATURAN);
+  var existingKeys = {};
+  var lastRow = sheet.getLastRow();
+  if (lastRow > 1) {
+    var keyValues = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+    for (var i = 0; i < keyValues.length; i++) {
+      var k = String(keyValues[i][0] || '').trim();
+      if (k) existingKeys[k] = true;
+    }
+  }
+  for (var j = 0; j < DEFAULT_PENGATURAN.length; j++) {
+    var row = DEFAULT_PENGATURAN[j];
+    if (!existingKeys[row[0]]) {
+      sheet.appendRow(row);
+    }
+  }
+}
+
 function collectColumnSet_(sheet, colIndex) {
   var set = {};
   if (!sheet || sheet.getLastRow() <= 1) return set;
@@ -765,7 +889,8 @@ function getAllOrders_(ss) {
       total_harga: parseNumber_(o.total_harga),
       catatan: String(o.catatan || '').trim(),
       status_order: String(o.status_order || 'Menunggu Pembayaran').trim(),
-      status_wa: String(o.status_wa || '').trim()
+      status_wa: String(o.status_wa || '').trim(),
+      bukti_transfer: String(o.bukti_transfer || '').trim()
     });
   }
   return list.reverse();
@@ -807,8 +932,17 @@ function parsePostPayload_(e) {
 function isFonnteWebhook_(payload) {
   if (!payload || typeof payload !== 'object') return false;
   var hasSender = payload.sender != null || payload.pengirim != null;
-  var hasMessage = payload.message != null || payload.pesan != null;
-  return hasSender && hasMessage;
+  var hasMessageOrMedia = payload.message != null || payload.pesan != null || payload.url != null || payload.file != null || payload.media != null;
+  return hasSender && hasMessageOrMedia && !payload.action;
+}
+
+function isGroupMessage_(payload) {
+  if (!payload || typeof payload !== 'object') return false;
+  if (payload.isgroup === true || payload.isgroup === 'true' || payload.isGroup === true) return true;
+  if (payload.group === true || (typeof payload.group === 'string' && payload.group.trim() !== '')) return true;
+  var rawSender = String(payload.sender || payload.pengirim || '').toLowerCase();
+  if (rawSender.indexOf('@g.us') > -1) return true;
+  return false;
 }
 
 function normalizeWaNumber_(num) {

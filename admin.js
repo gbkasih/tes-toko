@@ -92,6 +92,10 @@
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
+  function safeHttpUrl(u) {
+    var s = String(u || '').trim();
+    return /^https?:\/\/\S+$/i.test(s) ? s : '';
+  }
 
   var tt;
   function toast(m) {
@@ -246,6 +250,7 @@
 
     body.innerHTML = list.map(function (o) {
       var waClean = String(o.no_wa || '').replace(/\D/g, '');
+      var buktiUrl = safeHttpUrl(o.bukti_transfer);
       var options = ORDER_STATUSES.map(function (st) {
         return '<option value="' + esc(st) + '"' + (o.status_order === st ? ' selected' : '') + '>' + esc(st) + '</option>';
       }).join('');
@@ -257,6 +262,7 @@
         '<td><div style="white-space:pre-line;line-height:1.45">' + esc(o.detail_pesanan) + '</div>' +
           (o.catatan && o.catatan !== '-' ? '<div class="redup" style="font-size:12px;margin-top:6px">Catatan: ' + esc(o.catatan) + '</div>' : '') +
           (o.status_wa ? '<div class="redup" style="font-size:11.5px;margin-top:4px">WA: ' + esc(o.status_wa) + '</div>' : '') +
+          (buktiUrl ? '<div style="margin-top:8px"><a class="btn-mini" href="' + esc(buktiUrl) + '" target="_blank" rel="noopener">Lihat Bukti Transfer</a></div>' : '') +
         '</td>' +
         '<td class="mono" style="font-weight:600;white-space:nowrap">' + rupiah(o.total_harga) + '</td>' +
         '<td><div class="order-aksi">' +
@@ -339,10 +345,11 @@
     var f = $('#settingsForm');
     if (!f) return;
 
-    var fields = ['nama_toko', 'slogan', 'wa_admin', 'fonnte_token', 'admin_pin', 'info_pembayaran', 'template_konfirmasi', 'hero_judul', 'hero_deskripsi'];
+    var fields = ['nama_toko', 'slogan', 'link_toko', 'wa_admin', 'fonnte_token', 'admin_pin', 'info_pembayaran', 'template_konfirmasi', 'hero_judul', 'hero_deskripsi'];
     fields.forEach(function (k) {
       if (f.elements[k]) {
-        f.elements[k].value = s[k] != null ? s[k] : (DEFAULT_DESIGN[k] || '');
+        var fallback = k === 'link_toko' ? 'https://katalog-toko-indol.vercel.app/' : (DEFAULT_DESIGN[k] || '');
+        f.elements[k].value = s[k] != null ? s[k] : fallback;
       }
     });
 
@@ -586,6 +593,45 @@
     };
 
     // Tab 3: Settings & Design Editor events
+    if ($('#btnSalinLinkToko')) {
+      $('#btnSalinLinkToko').onclick = function () {
+        var val = ($('#inputLinkToko') && $('#inputLinkToko').value.trim()) || '';
+        if (!val) return toast('Link toko masih kosong');
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(val).then(function () { toast('Link toko disalin'); }).catch(function () { toast(val); });
+        } else {
+          toast(val);
+        }
+      };
+    }
+
+    if ($('#btnSimpanLinkToko')) {
+      $('#btnSimpanLinkToko').onclick = function () {
+        var btnLink = $('#btnSimpanLinkToko');
+        var val = ($('#inputLinkToko') && $('#inputLinkToko').value.trim()) || '';
+        if (!val) return toast('Masukkan link katalog toko dulu');
+        var orig = btnLink.textContent;
+        btnLink.disabled = true;
+        btnLink.textContent = '...';
+        callGAS({
+          action: 'save_settings',
+          pin: state.pin,
+          settings: { link_toko: val }
+        })
+          .then(function (res) {
+            state.settings = res.settings || Object.assign({}, state.settings, { link_toko: val });
+            toast('Link toko disimpan ke Google Sheets');
+          })
+          .catch(function (err) {
+            toast(err && err.message ? err.message : 'Gagal menyimpan link toko');
+          })
+          .then(function () {
+            btnLink.disabled = false;
+            btnLink.textContent = orig;
+          });
+      };
+    }
+
     $$('[data-toggle-secret]').forEach(function (btn) {
       btn.onclick = function () {
         var inp = $('#' + btn.dataset.toggleSecret);
@@ -646,6 +692,7 @@
       var newSettings = {
         nama_toko: f.elements.nama_toko.value.trim(),
         slogan: f.elements.slogan.value.trim(),
+        link_toko: f.elements.link_toko ? f.elements.link_toko.value.trim() : '',
         wa_admin: String(f.elements.wa_admin.value || '').replace(/\D/g, ''),
         fonnte_token: f.elements.fonnte_token.value.trim(),
         admin_pin: f.elements.admin_pin.value.trim() || state.pin,

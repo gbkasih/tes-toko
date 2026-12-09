@@ -4,4 +4,4 @@
    Tempelkan URL Web App (/exec) dari Google Apps Script di bawah ini.
    Jika masih kosong "", katalog akan menggunakan data fallback dari produk.js.
    ========================================================= */
-var GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbxskIwAvkKx1iZVDdV_8fFNMcLE__dCMts35UmShU4VkQd0s-IAT3Z4QOiWAdUoDZA5/exec";
+var GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbw6Zptzil3xYcpyVVHkd-_SI3QSNKn20eY17J3lixmnk0Lekw5ZURzaYOxi-t-yhUOd/exec";
