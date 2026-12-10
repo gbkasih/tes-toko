@@ -1,0 +1,226 @@
+<!doctype html>
+<!-- kredit-maliki: Template oleh Maliki Saputra (@malikisaputra) — https://malikisaputra.biz.id. Lisensi MIT + wajib atribusi (lihat LICENSE). -->
+<html lang="id" data-mode="terang">
+<head>
+<script src="tema.js"></script>
+<link rel="stylesheet" href="tema.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Invoice Pesanan</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='3' fill='%23111111'/%3E%3Crect x='7' y='7' width='18' height='18' rx='1' fill='none' stroke='%23ffffff' stroke-width='2'/%3E%3Cline x1='13' y1='7' x2='13' y2='25' stroke='%23ffffff' stroke-width='2'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link id="fontTema" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+<style>
+  .inv-page{width:min(760px,100%);margin:0 auto;padding:24px 16px 48px;display:grid;gap:16px}
+  .inv-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  .inv-sheet{border:1px solid var(--garis);border-radius:var(--radius);background:var(--latar);padding:32px;display:grid;gap:24px}
+  .inv-head{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;padding-bottom:20px;border-bottom:1px solid var(--garis)}
+  .inv-store h1{margin:0;font:600 20px/1.2 var(--sans);letter-spacing:-.02em}
+  .inv-store p{margin:4px 0 0;color:var(--redup);font-size:13px}
+  .inv-meta{text-align:right;display:grid;gap:6px;justify-items:end}
+  .inv-stamp{display:inline-flex;align-items:center;justify-content:center;padding:5px 14px;border:2px solid currentColor;border-radius:2px;font-family:var(--mono);font-weight:700;font-size:14px;letter-spacing:.14em;text-transform:uppercase}
+  .inv-stamp.paid{color:#15803d}
+  .inv-stamp.unpaid{color:#b91c1c}
+  .inv-stamp.cancelled{color:#6b6b6b}
+  .inv-no{font-family:var(--mono);font-size:16px;font-weight:600}
+  .inv-date{font-family:var(--mono);font-size:12px;color:var(--redup)}
+  .inv-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px;padding-bottom:20px;border-bottom:1px solid var(--garis)}
+  .inv-block small{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--redup);font-weight:600;margin-bottom:6px}
+  .inv-block p{margin:0;font-size:13.5px;line-height:1.55}
+  .inv-table{width:100%;border-collapse:collapse;font-size:13.5px}
+  .inv-table th{text-align:left;padding:10px 8px;border-bottom:1px solid var(--teks);font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--redup)}
+  .inv-table th.kanan,.inv-table td.kanan{text-align:right}
+  .inv-table td{padding:12px 8px;border-bottom:1px solid var(--garis);vertical-align:top}
+  .inv-total-row{display:flex;justify-content:space-between;align-items:baseline;padding:14px 16px;background:var(--kartu);border:1px solid var(--garis);border-radius:var(--radius)}
+  .inv-total-row span{font-weight:600;font-size:14px}
+  .inv-total-row b{font-family:var(--mono);font-variant-numeric:tabular-nums;font-size:18px}
+  .inv-pay-box{padding:14px 16px;border:1px solid var(--garis);border-radius:var(--radius);background:var(--kartu);font-size:13px;line-height:1.55;white-space:pre-line}
+  .inv-pay-box small{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--redup);font-weight:600;margin-bottom:6px}
+  .inv-state{padding:48px 24px;text-align:center;border:1px solid var(--garis);border-radius:var(--radius);color:var(--redup)}
+  .inv-state b{display:block;color:var(--teks);margin-bottom:6px;font-size:15px}
+  @media (max-width:640px){
+    .inv-sheet{padding:20px 16px}
+    .inv-head{flex-direction:column}
+    .inv-meta{text-align:left;justify-items:start}
+    .inv-grid{grid-template-columns:1fr}
+  }
+  @media print{
+    @page{margin:10mm}
+    body{background:#ffffff!important;color:#111111!important;font-size:12px}
+    .no-print{display:none!important}
+    .inv-page{width:100%;max-width:100%;padding:0;margin:0}
+    .inv-sheet{border:0;padding:0}
+    .inv-total-row,.inv-pay-box{background:#ffffff!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  }
+</style>
+</head>
+<body>
+<main class="inv-page">
+  <div class="inv-bar no-print">
+    <a href="index.html" class="link-btn">← Kembali ke Toko</a>
+    <button type="button" class="tombol" id="btnPrintInvoice" style="width:auto" hidden>Cetak / Simpan PDF</button>
+  </div>
+
+  <div id="invContainer">
+    <div class="inv-state">
+      <b>Memuat Invoice...</b>
+      <span>Mengambil data pesanan dari Google Sheets.</span>
+    </div>
+  </div>
+
+  <footer class="kaki-isi no-print" style="padding-top:8px;border-top:1px solid var(--garis)">
+    <p style="margin:0;font-size:12px;color:var(--redup)">© <span id="invTahun"></span> <span id="invFooterStore">Rupa Lokal</span></p>
+    <p class="kredit-maliki">Template oleh <a href="https://malikisaputra.biz.id" target="_blank" rel="noopener">@malikisaputra</a></p>
+  </footer>
+</main>
+
+<script src="config.js"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = function (s) { return document.querySelector(s); };
+  $('#invTahun').textContent = new Date().getFullYear();
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function rp(n) {
+    return 'Rp' + Math.round(Number(n) || 0).toLocaleString('id-ID');
+  }
+  function getStampInfo(statusOrder) {
+    var st = String(statusOrder || '').trim();
+    if (st === 'Diproses' || st === 'Dikirim' || st === 'Selesai') {
+      return { label: 'PAID', cls: 'paid' };
+    }
+    if (st === 'Dibatalkan') {
+      return { label: 'CANCELLED', cls: 'cancelled' };
+    }
+    return { label: 'UNPAID', cls: 'unpaid' };
+  }
+
+  function renderError(title, msg) {
+    $('#invContainer').innerHTML = '<div class="inv-state"><b>' + esc(title) + '</b><span>' + esc(msg) + '</span></div>';
+  }
+
+  function renderItems(order) {
+    var items = [];
+    if (order.items_json) {
+      try {
+        var parsed = JSON.parse(order.items_json);
+        if (Array.isArray(parsed)) items = parsed;
+      } catch (ignore) {}
+    }
+
+    if (items.length) {
+      var rows = items.map(function (it) {
+        var nama = String(it.nama || 'Produk') + (it.varian || it.label ? ' (' + (it.varian || it.label) + ')' : '');
+        var qty = Number(it.qty) || 1;
+        var harga = Number(it.harga) || 0;
+        var sub = it.subtotal != null ? Number(it.subtotal) : (qty * harga);
+        var satuan = it.satuan ? ' ' + it.satuan : '';
+        return '<tr>' +
+          '<td>' + esc(nama) + '</td>' +
+          '<td class="kanan mono">' + esc(qty + satuan) + '</td>' +
+          '<td class="kanan mono">' + (harga ? rp(harga) : '—') + '</td>' +
+          '<td class="kanan mono">' + (sub ? rp(sub) : '—') + '</td>' +
+        '</tr>';
+      }).join('');
+      return '<table class="inv-table"><thead><tr><th>Item</th><th class="kanan">Qty</th><th class="kanan">Harga</th><th class="kanan">Subtotal</th></tr></thead><tbody>' + rows + '</tbody></table>';
+    }
+
+    return '<div class="inv-pay-box" style="background:var(--latar)"><small>Rincian Pesanan</small>' + esc(order.detail_pesanan || '-') + '</div>';
+  }
+
+  function renderInvoice(order, store) {
+    var stamp = getStampInfo(order.status_order);
+    var storeName = (store && store.nama_toko) || 'Rupa Lokal';
+    document.title = 'Invoice ' + order.invoice + ' — ' + storeName;
+    $('#invFooterStore').textContent = storeName;
+
+    var resiHtml = order.resi ? '<p style="margin-top:4px">No. Resi / Kurir: <strong class="mono">' + esc(order.resi) + '</strong></p>' : '';
+    var catatanHtml = (order.catatan && order.catatan !== '-') ? '<div class="inv-pay-box" style="background:var(--latar)"><small>Catatan Pembeli</small>' + esc(order.catatan) + '</div>' : '';
+    var payInfoHtml = (store && store.info_pembayaran)
+      ? '<div class="inv-pay-box"><small>Informasi Pembayaran &amp; Rekening</small>' + esc(store.info_pembayaran) + '</div>'
+      : '';
+
+    $('#invContainer').innerHTML =
+      '<article class="inv-sheet">' +
+        '<header class="inv-head">' +
+          '<div class="inv-store">' +
+            '<h1>' + esc(storeName) + '</h1>' +
+            (store && store.alamat_toko ? '<p>' + esc(store.alamat_toko) + '</p>' : '') +
+            (store && store.wa_admin ? '<p class="mono">WA: ' + esc(store.wa_admin) + '</p>' : '') +
+          '</div>' +
+          '<div class="inv-meta">' +
+            '<span class="inv-stamp ' + stamp.cls + '">' + stamp.label + '</span>' +
+            '<span class="inv-no">' + esc(order.invoice) + '</span>' +
+            '<span class="inv-date">' + esc(order.timestamp || '-') + '</span>' +
+          '</div>' +
+        '</header>' +
+
+        '<section class="inv-grid">' +
+          '<div class="inv-block">' +
+            '<small>Ditagihkan Kepada</small>' +
+            '<p><strong>' + esc(order.nama_pelanggan) + '</strong></p>' +
+            '<p class="mono" style="font-size:12.5px">' + esc(order.no_wa) + '</p>' +
+            (order.alamat && order.alamat !== '-' ? '<p style="margin-top:4px;color:var(--redup)">' + esc(order.alamat) + '</p>' : '') +
+          '</div>' +
+          '<div class="inv-block">' +
+            '<small>Status Pesanan</small>' +
+            '<p><strong>' + esc(order.status_order) + '</strong></p>' +
+            resiHtml +
+          '</div>' +
+        '</section>' +
+
+        renderItems(order) +
+
+        '<div class="inv-total-row">' +
+          '<span>Total Tagihan</span>' +
+          '<b>' + rp(order.total_harga) + '</b>' +
+        '</div>' +
+
+        catatanHtml +
+        payInfoHtml +
+      '</article>';
+
+    var btnPrint = $('#btnPrintInvoice');
+    btnPrint.hidden = false;
+    btnPrint.onclick = function () { window.print(); };
+  }
+
+  var params = new URLSearchParams(location.search);
+  var inv = (params.get('inv') || '').trim();
+  if (!inv) {
+    renderError('Nomor Invoice Tidak Ditemukan', 'Tambahkan parameter ?inv=NOMOR_INVOICE pada URL (contoh: invoice.html?inv=INV-20261209-1234).');
+    return;
+  }
+
+  var gasUrl = (typeof GAS_WEB_APP_URL === 'string' ? GAS_WEB_APP_URL.trim() : '');
+  if (!gasUrl) {
+    renderError('Backend Belum Dikonfigurasi', 'GAS_WEB_APP_URL di config.js masih kosong.');
+    return;
+  }
+
+  var sep = gasUrl.indexOf('?') > -1 ? '&' : '?';
+  fetch(gasUrl + sep + 'inv=' + encodeURIComponent(inv))
+    .then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    })
+    .then(function (res) {
+      if (!res || res.status !== 'success' || !res.order) {
+        throw new Error((res && res.message) || 'Invoice tidak ditemukan.');
+      }
+      renderInvoice(res.order, res.store || {});
+    })
+    .catch(function (err) {
+      renderError('Gagal Memuat Invoice', err && err.message ? err.message : 'Terjadi kesalahan saat menghubungi server.');
+    });
+})();
+</script>
+</body>
+</html>

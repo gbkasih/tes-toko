@@ -148,6 +148,7 @@
           <h2>Pengaturan Toko &amp; Fonnte</h2>
           <label class="admin-field">Nama Toko<input name="nama_toko" required></label>
           <label class="admin-field">Slogan Singkat Header<input name="slogan"></label>
+          <label class="admin-field">Alamat Toko (tampil di Invoice)<input name="alamat_toko" placeholder="Jl. Contoh No. 123, Kota"></label>
           <label class="admin-field">
             Link Katalog / Website Toko
             <div class="color-input-wrap">
@@ -308,7 +309,10 @@
       <label class="admin-field">Kategori<input name="kategori" id="produkKategoriInput" placeholder="Contoh: Minuman"></label>
       <label class="admin-field">Satuan<input name="satuan" id="produkSatuanInput" placeholder="Contoh: pack / pcs / botol"></label>
     </div>
-    <label class="admin-field">Harga (Angka Rupiah)<input name="harga" id="produkHargaInput" type="number" min="0" required placeholder="65000"></label>
+    <div class="color-row">
+      <label class="admin-field">Harga (Angka Rupiah)<input name="harga" id="produkHargaInput" type="number" min="0" required placeholder="65000"></label>
+      <label class="admin-field">Stok<input name="stok" id="produkStokInput" type="number" min="0" placeholder="99"></label>
+    </div>
     <label class="admin-field">Deskripsi<textarea name="deskripsi" id="produkDeskripsiInput" rows="3" placeholder="Deskripsi singkat produk..."></textarea></label>
     <label class="admin-field">URL Gambar Produk<input name="gambar" id="produkGambarInput" placeholder="https://... (pisahkan | jika lebih dari satu)"></label>
     <div class="img-preview-box" id="produkPreviewImg">Pratinjau gambar akan tampil di sini</div>

@@ -303,9 +303,12 @@
         '</div>' +
         '<div class="sukses-info-wa">' +
           '<p>Detail tagihan dan instruksi pembayaran telah dikirim otomatis ke WhatsApp Anda (<strong>' + esc(data.no_wa) + '</strong>).</p>' +
-          '<p>Balas pesan WA dengan <strong>KONFIRMASI ' + esc(data.invoice) + '</strong> setelah transfer, atau <strong>STATUS ' + esc(data.invoice) + '</strong> untuk cek status pesanan.</p>' +
+          '<p>Kirim foto bukti transfer dengan caption <strong>KONFIRMASI ' + esc(data.invoice) + '</strong> setelah transfer, atau ketik <strong>STATUS ' + esc(data.invoice) + '</strong> untuk cek status pesanan.</p>' +
         '</div>' +
-        '<button type="button" class="tombol sukses-tutup" id="btnSelesaiSukses">Kembali Belanja</button>' +
+        '<div style="display:grid;gap:8px">' +
+          '<a class="tombol-sekunder" href="invoice.html?inv=' + encodeURIComponent(data.invoice) + '" target="_blank" rel="noopener" style="text-decoration:none">Lihat / Cetak Invoice</a>' +
+          '<button type="button" class="tombol sukses-tutup" id="btnSelesaiSukses">Kembali Belanja</button>' +
+        '</div>' +
       '</div>';
 
     if (!m.open) m.showModal();
@@ -333,7 +336,7 @@
     $('#tahun').textContent = new Date().getFullYear();
     $('#pilihKota').innerHTML = '<option value="">— pilih (opsional) —</option>' + TOKO.ongkir.map(function (o, i) { return '<option value="' + i + '">' + esc(o.kota) + (o.biaya ? ' (' + rp(o.biaya) + ')' : '') + '</option>'; }).join('');
     var pb = simpanan.get('katalog-pembeli', {}); var f = $('#formPesan');
-    ['nama', 'no_wa', 'catatan', 'kota'].forEach(function (k) { if (f.elements[k] && pb[k] != null) f.elements[k].value = pb[k]; });
+    ['nama', 'no_wa', 'alamat', 'catatan', 'kota'].forEach(function (k) { if (f.elements[k] && pb[k] != null) f.elements[k].value = pb[k]; });
     var unggul = PRODUK.filter(function (p) { return p.label && p.stok !== 0; })[0] || PRODUK[0];
     if (unggul) {
       $('#sorotan').innerHTML = '<button class="sorotan-kartu" data-id="' + esc(unggul.id) + '"><span class="sorotan-gambar"><img src="' + srcGambar(unggul.gambar[0]) + '" alt="' + esc(unggul.nama) + '"></span>' +
@@ -376,6 +379,7 @@
     var noWa = normalisasiWA(f.elements.no_wa.value);
     f.elements.no_wa.value = noWa;
     var catatan = f.elements.catatan.value.trim();
+    var alamat = f.elements.alamat ? f.elements.alamat.value.trim() : '';
     var kotaVal = f.elements.kota ? f.elements.kota.value : '';
 
     if (!nama) {
@@ -389,7 +393,7 @@
       return toast('Masukkan nomor WhatsApp yang valid (contoh: 081234567890)');
     }
 
-    var pb = { nama: nama, no_wa: noWa, catatan: catatan, kota: kotaVal };
+    var pb = { nama: nama, no_wa: noWa, alamat: alamat, catatan: catatan, kota: kotaVal };
     simpanan.set('katalog-pembeli', pb);
 
     var gasUrl = (typeof root.GAS_WEB_APP_URL === 'string' ? root.GAS_WEB_APP_URL.trim() : '');
@@ -415,6 +419,7 @@
     var payload = {
       nama: nama,
       no_wa: noWa,
+      alamat: alamat,
       items: snapshotItems,
       subtotal: totalInfo.subtotal,
       ongkir: totalInfo.ongkir,

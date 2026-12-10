@@ -251,25 +251,37 @@
     body.innerHTML = list.map(function (o) {
       var waClean = String(o.no_wa || '').replace(/\D/g, '');
       var buktiUrl = safeHttpUrl(o.bukti_transfer);
+      var hasAlamat = !!(o.alamat && o.alamat !== '-');
+      var showResi = o.status_order === 'Dikirim' || !!o.resi;
       var options = ORDER_STATUSES.map(function (st) {
         return '<option value="' + esc(st) + '"' + (o.status_order === st ? ' selected' : '') + '>' + esc(st) + '</option>';
       }).join('');
       return '<tr data-invoice="' + esc(o.invoice) + '">' +
         '<td><div class="mono" style="font-weight:600">' + esc(o.invoice) + '</div><div class="mono redup" style="font-size:11.5px;margin-top:4px">' + esc(o.timestamp) + '</div></td>' +
-        '<td><div style="font-weight:500">' + esc(o.nama_pelanggan) + '</div><div class="mono redup" style="font-size:12px;margin:2px 0 8px">' + esc(o.no_wa) + '</div>' +
-          (waClean ? '<a class="btn-mini" href="https://wa.me/' + esc(waClean) + '" target="_blank" rel="noopener">Chat WA</a>' : '') +
+        '<td><div style="font-weight:500">' + esc(o.nama_pelanggan) + '</div><div class="mono redup" style="font-size:12px;margin:2px 0 6px">' + esc(o.no_wa) + '</div>' +
+          (hasAlamat ? '<div class="redup" style="font-size:12px;margin-bottom:8px;max-width:240px;white-space:pre-line">' + esc(o.alamat) + '</div>' : '') +
+          '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
+            (waClean ? '<a class="btn-mini" href="https://wa.me/' + esc(waClean) + '" target="_blank" rel="noopener">Chat WA</a>' : '') +
+            (hasAlamat ? '<button type="button" class="btn-mini btn-copy-alamat">Salin Alamat</button>' : '') +
+          '</div>' +
         '</td>' +
         '<td><div style="white-space:pre-line;line-height:1.45">' + esc(o.detail_pesanan) + '</div>' +
           (o.catatan && o.catatan !== '-' ? '<div class="redup" style="font-size:12px;margin-top:6px">Catatan: ' + esc(o.catatan) + '</div>' : '') +
+          (o.resi ? '<div class="mono" style="font-size:12px;margin-top:6px">Resi: <strong>' + esc(o.resi) + '</strong></div>' : '') +
           (o.status_wa ? '<div class="redup" style="font-size:11.5px;margin-top:4px">WA: ' + esc(o.status_wa) + '</div>' : '') +
           (buktiUrl ? '<div style="margin-top:8px"><a class="btn-mini" href="' + esc(buktiUrl) + '" target="_blank" rel="noopener">Lihat Bukti Transfer</a></div>' : '') +
         '</td>' +
         '<td class="mono" style="font-weight:600;white-space:nowrap">' + rupiah(o.total_harga) + '</td>' +
         '<td><div class="order-aksi">' +
           '<select class="order-status-select" aria-label="Status ' + esc(o.invoice) + '">' + options + '</select>' +
+          '<input type="text" class="order-resi-input" placeholder="No. Resi / Kurir (opsional)" value="' + esc(o.resi || '') + '"' + (showResi ? '' : ' hidden') + '>' +
           '<div class="order-aksi-baris">' +
-            '<label class="chk-inline"><input type="checkbox" class="order-notify-chk"> Kirim WA</label>' +
+            '<span class="redup" style="font-size:11.5px">WA otomatis</span>' +
             '<button type="button" class="btn-mini utama btn-save-order">Simpan</button>' +
+          '</div>' +
+          '<div class="order-aksi-baris" style="padding-top:4px;border-top:1px solid var(--garis)">' +
+            '<a class="btn-mini" href="invoice.html?inv=' + encodeURIComponent(o.invoice) + '" target="_blank" rel="noopener">Print Invoice</a>' +
+            '<button type="button" class="btn-mini bahaya btn-hapus-order">Hapus</button>' +
           '</div>' +
         '</div></td>' +
       '</tr>';
@@ -297,7 +309,7 @@
           (p.deskripsi ? '<div class="redup" style="font-size:12px;margin-top:4px;max-width:320px">' + esc(p.deskripsi) + '</div>' : '') +
         '</td>' +
         '<td>' + esc(p.kategori || 'Lainnya') + '</td>' +
-        '<td class="mono" style="white-space:nowrap">' + rupiah(p.harga) + (p.satuan ? ' <span class="redup">/ ' + esc(p.satuan) + '</span>' : '') + '</td>' +
+        '<td class="mono" style="white-space:nowrap">' + rupiah(p.harga) + (p.satuan ? ' <span class="redup">/ ' + esc(p.satuan) + '</span>' : '') + '<div class="redup" style="font-size:11.5px;margin-top:3px">Stok: ' + esc(p.stok != null ? p.stok : 99) + '</div></td>' +
         '<td><button type="button" class="badge-status ' + (isAktif ? 'aktif' : 'nonaktif') + ' btn-toggle-produk" title="Klik untuk ubah status">' + esc(p.status) + '</button></td>' +
         '<td><div style="display:flex;gap:8px;flex-wrap:wrap">' +
           '<button type="button" class="btn-mini btn-edit-produk">Edit</button>' +
@@ -332,6 +344,7 @@
     $('#produkKategoriInput').value = p.kategori || '';
     $('#produkSatuanInput').value = p.satuan || '';
     $('#produkHargaInput').value = p.harga != null ? p.harga : '';
+    if ($('#produkStokInput')) $('#produkStokInput').value = p.stok != null ? p.stok : 99;
     $('#produkDeskripsiInput').value = p.deskripsi || '';
     $('#produkGambarInput').value = p.gambar || '';
     updateProductImagePreview(p.gambar || '');
@@ -345,10 +358,10 @@
     var f = $('#settingsForm');
     if (!f) return;
 
-    var fields = ['nama_toko', 'slogan', 'link_toko', 'wa_admin', 'fonnte_token', 'admin_pin', 'info_pembayaran', 'template_konfirmasi', 'hero_judul', 'hero_deskripsi'];
+    var fields = ['nama_toko', 'slogan', 'alamat_toko', 'link_toko', 'wa_admin', 'fonnte_token', 'admin_pin', 'info_pembayaran', 'template_konfirmasi', 'hero_judul', 'hero_deskripsi'];
     fields.forEach(function (k) {
       if (f.elements[k]) {
-        var fallback = k === 'link_toko' ? 'https://katalog-toko-indol.vercel.app/' : (DEFAULT_DESIGN[k] || '');
+        var fallback = k === 'link_toko' ? 'https://katalog-toko-indol.vercel.app/' : (k === 'alamat_toko' ? 'Jl. Kemang Raya No. 42, Jakarta Selatan' : (DEFAULT_DESIGN[k] || ''));
         f.elements[k].value = s[k] != null ? s[k] : fallback;
       }
     });
@@ -441,13 +454,55 @@
     // Tab 1: Orders events
     $('#cariPesanan').oninput = renderOrders;
     $('#filterStatusPesanan').onchange = renderOrders;
+    $('#tabelPesananBody').onchange = function (e) {
+      var sel = e.target.closest('.order-status-select');
+      if (!sel) return;
+      var tr = sel.closest('tr');
+      var resiInput = tr.querySelector('.order-resi-input');
+      if (resiInput) {
+        resiInput.hidden = sel.value !== 'Dikirim' && !resiInput.value.trim();
+      }
+    };
     $('#tabelPesananBody').onclick = function (e) {
+      var tr = e.target.closest('tr');
+      if (!tr) return;
+      var invoice = tr.dataset.invoice;
+      var orderObj = state.orders.find(function (o) { return o.invoice === invoice; });
+
+      var btnCopyAlamat = e.target.closest('.btn-copy-alamat');
+      if (btnCopyAlamat && orderObj) {
+        var teksAlamat = [orderObj.nama_pelanggan, orderObj.no_wa, orderObj.alamat].filter(Boolean).join('\n');
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(teksAlamat).then(function () { toast('Alamat pengiriman disalin'); }).catch(function () {});
+        } else {
+          toast(teksAlamat);
+        }
+        return;
+      }
+
+      var btnHapusOrder = e.target.closest('.btn-hapus-order');
+      if (btnHapusOrder) {
+        if (!root.confirm('Hapus pesanan "' + invoice + '" dari Google Sheets?')) return;
+        btnHapusOrder.disabled = true;
+        callGAS({ action: 'delete_order', pin: state.pin, invoice: invoice })
+          .then(function (res) {
+            state.orders = res.orders || state.orders.filter(function (o) { return o.invoice !== invoice; });
+            renderStats();
+            renderOrders();
+            toast('Pesanan ' + invoice + ' dihapus');
+          })
+          .catch(function (err) {
+            toast(err && err.message ? err.message : 'Gagal menghapus pesanan');
+            btnHapusOrder.disabled = false;
+          });
+        return;
+      }
+
       var btn = e.target.closest('.btn-save-order');
       if (!btn) return;
-      var tr = btn.closest('tr');
-      var invoice = tr.dataset.invoice;
       var newStatus = tr.querySelector('.order-status-select').value;
-      var notifyWa = tr.querySelector('.order-notify-chk').checked;
+      var resiInput = tr.querySelector('.order-resi-input');
+      var resiVal = resiInput ? resiInput.value.trim() : '';
       var orig = btn.textContent;
       btn.disabled = true;
       btn.textContent = '...';
@@ -457,17 +512,24 @@
         pin: state.pin,
         invoice: invoice,
         status_order: newStatus,
-        notify_wa: notifyWa
+        resi: resiVal,
+        notify_wa: true
       })
         .then(function (res) {
-          var found = state.orders.find(function (o) { return o.invoice === invoice; });
-          if (found) {
-            found.status_order = newStatus;
-            if (notifyWa && res.wa_status) found.status_wa = 'Update Status: ' + res.wa_status;
+          if (orderObj) {
+            var prevStatus = orderObj.status_order;
+            orderObj.status_order = newStatus;
+            orderObj.resi = resiVal;
+            if (res.wa_status) orderObj.status_wa = 'Update Status: ' + res.wa_status + (res.pdf_url ? ' (+PDF)' : '');
+            if ((prevStatus !== 'Dibatalkan' && newStatus === 'Dibatalkan') || (prevStatus === 'Dibatalkan' && newStatus !== 'Dibatalkan')) {
+              refreshDashboard();
+              toast('Status ' + invoice + ' diperbarui, stok & WA diproses');
+              return;
+            }
           }
           renderStats();
           renderOrders();
-          toast('Status ' + invoice + ' diperbarui' + (notifyWa ? ' (' + (res.wa_status || 'WA diproses') + ')' : ''));
+          toast('Status ' + invoice + ' diperbarui (' + (res.wa_status || 'WA diproses') + ')');
         })
         .catch(function (err) {
           toast(err && err.message ? err.message : 'Gagal memperbarui status');
@@ -514,7 +576,8 @@
             satuan: product.satuan,
             deskripsi: product.deskripsi,
             gambar: product.gambar,
-            status: nextStatus
+            status: nextStatus,
+            stok: product.stok
           }
         })
           .then(function (res) {
@@ -568,6 +631,7 @@
           nama: $('#produkNamaInput').value.trim(),
           kategori: $('#produkKategoriInput').value.trim() || 'Lainnya',
           harga: Number($('#produkHargaInput').value) || 0,
+          stok: $('#produkStokInput') && $('#produkStokInput').value !== '' ? Number($('#produkStokInput').value) : 99,
           satuan: $('#produkSatuanInput').value.trim(),
           deskripsi: $('#produkDeskripsiInput').value.trim(),
           gambar: $('#produkGambarInput').value.trim(),
@@ -692,6 +756,7 @@
       var newSettings = {
         nama_toko: f.elements.nama_toko.value.trim(),
         slogan: f.elements.slogan.value.trim(),
+        alamat_toko: f.elements.alamat_toko ? f.elements.alamat_toko.value.trim() : '',
         link_toko: f.elements.link_toko ? f.elements.link_toko.value.trim() : '',
         wa_admin: String(f.elements.wa_admin.value || '').replace(/\D/g, ''),
         fonnte_token: f.elements.fonnte_token.value.trim(),
